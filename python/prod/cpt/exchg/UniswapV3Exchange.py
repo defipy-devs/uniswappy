@@ -992,7 +992,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
             self.liquidity_providers[recipient] = self.liquidity_providers[recipient] + amount
             
         elif((recipient in self.liquidity_providers) and (amount <= 0)):
-            if(self.liquidity_providers[recipient] > abs(amount)):   
+            if(self.liquidity_providers[recipient] >= abs(amount)):   
                 self.liquidity_providers[recipient] = self.liquidity_providers[recipient] + amount
             else:
                 assert False, 'UniswapV3: INSUFFICIENT_SUBTRACT_AMOUNT' 

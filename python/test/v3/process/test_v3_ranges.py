@@ -111,6 +111,156 @@ class RangeCase(unittest.TestCase):
         self.assertAlmostEqual(value, expected, delta = max(abs(expected), 1)*rel, msg = msg)
 
 
+class TestRemoveLiquidity(RangeCase):
+
+    def test_takes_out_the_requested_amount(self):
+        for rng in IN_RANGE:
+            for k, amt in ((0, 10), (1, 50)):
+                lp, eth, dai = setup_pool(rng)
+                s = lp.slot0.sqrtPriceX96/2**96
+                before, L = reserves(lp, eth, dai), liquidity(lp, USER, rng)
+
+                out = RemoveLiquidity().apply(lp, (eth, dai)[k], USER, amt, *rng)
+
+                unit = unit_amounts(s, rng)
+                dL = amt/unit[k]
+                expected = (dL*unit[0], dL*unit[1])
+                self.close(expected[k], amt)
+                self.close(L - liquidity(lp, USER, rng), dL, rng)
+                for i, tkn in enumerate(('ETH', 'DAI')):
+                    self.close(out[tkn], expected[i], (rng, tkn))
+                    self.close(before[i] - reserves(lp, eth, dai)[i], expected[i], (rng, tkn))
+
+    def test_undoes_add_liquidity(self):
+        for rng in IN_RANGE:
+            lp, eth, _ = setup_pool(rng)
+            added = AddLiquidity().apply(lp, eth, OTHER, 25, *rng)
+            removed = RemoveLiquidity().apply(lp, eth, OTHER, 25, *rng)
+            self.close(removed['ETH'], added['ETH'], rng)
+            self.close(removed['DAI'], added['DAI'], rng)
+            self.close(liquidity(lp, OTHER, rng), 0, rng)
+
+    def test_position_the_price_is_outside(self):
+        for rng, k, held in ((ABOVE, 0, 500), (BELOW, 1, 5000)):
+            lp, eth, dai = setup_pool(WIDE, rng)
+            tkn, other = ((eth, dai), (dai, eth))[k]
+            active = lp.get_active_liquidity()
+
+            out = RemoveLiquidity().apply(lp, tkn, OTHER, held/5, *rng)
+            self.close(out[tkn.token_name], held/5, rng)
+            self.assertEqual(out[other.token_name], 0)
+            self.assertEqual(lp.get_active_liquidity(), active)
+
+            with self.assertRaisesRegex(ValueError, 'holds no ' + other.token_name):
+                RemoveLiquidity().apply(lp, other, OTHER, 1, *rng)
+
+    def test_price_that_has_left_the_range(self):
+        # Buying ETH pushes the price above the narrow range, leaving it all DAI
+        lp, eth, dai = setup_pool(WIDE)
+        AddLiquidity().apply(lp, eth, OTHER, 100, *NARROW)
+        L = liquidity(lp, OTHER, NARROW)
+        Swap().apply(lp, dai, USER, 8000)
+        self.assertGreater(lp.slot0.tick, NARROW[1])
+        value = L*(sqrt_price(NARROW[1]) - sqrt_price(NARROW[0]))
+
+        with self.assertRaises(ValueError):
+            RemoveLiquidity().apply(lp, eth, OTHER, 1, *NARROW)
+        out = RemoveLiquidity().apply(lp, dai, OTHER, value, *NARROW)
+        self.close(out['DAI'], value)
+        self.assertEqual(out['ETH'], 0)
+
+    def test_more_than_the_position_holds_changes_nothing(self):
+        lp, eth, dai = setup_pool(NARROW)
+        AddLiquidity().apply(lp, eth, OTHER, 25, *NARROW)
+        before = (reserves(lp, eth, dai), lp.total_supply, lp.liquidity, dict(lp.liquidity_providers))
+        with self.assertRaisesRegex(ValueError, 'needs liquidity'):
+            RemoveLiquidity().apply(lp, eth, OTHER, 25.1, *NARROW)
+        with self.assertRaisesRegex(ValueError, 'needs liquidity'):
+            RemoveLiquidity().apply(lp, eth, 'nobody', 1, *NARROW)
+        self.assertEqual(before, (reserves(lp, eth, dai), lp.total_supply, lp.liquidity,
+                                  dict(lp.liquidity_providers)))
+
+
+class TestSwapDeposit(RangeCase):
+
+    def test_uses_the_whole_input_and_nothing_else(self):
+        for rng in IN_RANGE:
+            for k, amt in ((0, 10), (1, 100)):
+                lp, eth, dai = setup_pool(rng)
+                ref, L = reference(lp), liquidity(lp, USER, rng)
+                before = reserves(lp, eth, dai)
+
+                deposited = SwapDeposit().apply(lp, (eth, dai)[k], USER, amt, *rng)
+
+                after = reserves(lp, eth, dai)
+                self.close(deposited, amt, rng, 1e-8)
+                self.close(after[k] - before[k], amt, rng, 1e-8)
+                self.close(after[1 - k], before[1 - k], rng, 1e-8)
+
+                # The liquidity added is worth the swap output plus what was left
+                dL = liquidity(lp, USER, rng) - L
+                s = lp.slot0.sqrtPriceX96/2**96
+                unit = unit_amounts(s, rng)
+                swapped = amt - dL*unit[k]
+                self.close(ref.swap(k == 0, swapped), dL*unit[1 - k], rng, 1e-7)
+                self.close(ref.s, s, rng)
+
+    def test_range_the_price_is_outside(self):
+        # The range takes only ETH above the price, and only DAI below it
+        for rng, k in ((ABOVE, 0), (BELOW, 1)):
+            lp, eth, dai = setup_pool(WIDE)
+            tkns = (eth, dai)
+            price = lp.slot0.sqrtPriceX96
+            self.close(SwapDeposit().apply(lp, tkns[k], OTHER, 10, *rng), 10, rng)
+            self.assertEqual(lp.slot0.sqrtPriceX96, price)
+
+            ref, L = reference(lp), liquidity(lp, OTHER, rng)
+            self.close(SwapDeposit().apply(lp, tkns[1 - k], OTHER, 10, *rng), 10, rng)
+            dL = liquidity(lp, OTHER, rng) - L
+            self.close(dL*unit_amounts(ref.s, rng)[k], ref.swap(k == 1, 10), rng)
+
+
+class TestWithdrawSwap(RangeCase):
+
+    def test_withdraws_the_requested_amount(self):
+        for rng in IN_RANGE:
+            for k, amt in ((0, 10), (1, 50)):
+                lp, eth, dai = setup_pool(rng)
+                ref, L = reference(lp), liquidity(lp, USER, rng)
+                before = reserves(lp, eth, dai)
+
+                out = WithdrawSwap().apply(lp, (eth, dai)[k], USER, amt, *rng)
+
+                after = reserves(lp, eth, dai)
+                self.close(out, amt, rng, 1e-8)
+                self.close(before[k] - after[k], amt, rng, 1e-8)
+                self.close(after[1 - k], before[1 - k], rng, 1e-8)
+
+                dL = L - liquidity(lp, USER, rng)
+                unit = unit_amounts(ref.s, rng)
+                ref.positions[rng] -= dL
+                self.close(dL*unit[k] + ref.swap(k == 1, dL*unit[1 - k]), amt, rng, 1e-8)
+
+    def test_position_the_price_is_outside(self):
+        for rng, k in ((ABOVE, 0), (BELOW, 1)):
+            for want in (0, 1):
+                lp, eth, dai = setup_pool(WIDE, rng)
+                ref, L = reference(lp), liquidity(lp, OTHER, rng)
+                out = WithdrawSwap().apply(lp, (eth, dai)[want], OTHER, 10, *rng)
+                self.close(out, 10, (rng, want), 1e-8)
+                dL = L - liquidity(lp, OTHER, rng)
+                held = dL*unit_amounts(ref.s, rng)[k]
+                self.close(held if want == k else ref.swap(k == 0, held), 10, (rng, want), 1e-8)
+
+    def test_returns_what_came_out_when_liquidity_runs_out(self):
+        # The range holds about 80 DAI, so 100 can't be had at any price
+        lp, eth, dai = setup_pool(NEAR_LOWER)
+        before = lp.get_reserve(dai)
+        out = WithdrawSwap().apply(lp, dai, USER, 100, *NEAR_LOWER)
+        self.assertLess(out, 100)
+        self.close(out, before - lp.get_reserve(dai))
+
+
 class TestActiveLiquidity(RangeCase):
 
     def test_swaps_trade_against_liquidity_in_range(self):
@@ -145,6 +295,15 @@ class TestActiveLiquidity(RangeCase):
                 tkn = (eth, dai)[k]
                 quote = LPQuote().get_amount(lp, tkn, 10, *WIDE)
                 self.close(quote, Swap().apply(lp, tkn, USER, 10), extra, 1e-8)
+
+    def test_liquidity_and_token_quotes_are_inverse(self):
+        for extra in (ABOVE, BELOW):
+            for rng in (WIDE, extra):
+                for k in (0, 1):
+                    lp, eth, dai = setup_pool(WIDE, extra)
+                    tkn = (eth, dai)[k]
+                    dL = SettlementLPToken().apply(lp, tkn, 10, *rng)
+                    self.close(RebaseIndexToken().apply(lp, tkn, dL, *rng), 10, (extra, rng, k), 1e-8)
 
     def test_no_liquidity_in_range(self):
         # Selling far more than the pool can take leaves the price below the range

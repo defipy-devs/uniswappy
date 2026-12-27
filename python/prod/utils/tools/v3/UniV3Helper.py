@@ -111,3 +111,20 @@ class UniV3Helper():
         assert p_sqrt_human >= pa_sqrt_human, "OOP"
         Ly = dy/(min(p_sqrt_human, pb_sqrt_human) - pa_sqrt_human)
         return Ly
+
+    def calc_unit_amounts(self, lp, lwr_tick, upr_tick):
+
+        """ calc_unit_amounts
+
+            Get token0 and token1 amounts held by one unit of liquidity between two ticks at 
+            the current price (V3 whitepaper 6.29 and 6.30). Below the range a position is all 
+            token0, and above it all token1.
+        """ 
+
+        sqrtp_pa = TickMath.getSqrtRatioAtTick(lwr_tick)/Q96
+        sqrtp_pb = TickMath.getSqrtRatioAtTick(upr_tick)/Q96
+        sqrtp_cur = min(max(lp.slot0.sqrtPriceX96/Q96, sqrtp_pa), sqrtp_pb)
+        return 1/sqrtp_cur - 1/sqrtp_pb, sqrtp_cur - sqrtp_pa
+
+    def is_in_range(self, lp, lwr_tick, upr_tick):
+        return lwr_tick <= lp.slot0.tick < upr_tick

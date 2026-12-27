@@ -68,7 +68,8 @@ class WithdrawSwap(Process):
             Returns
             -------
             amount_out : float
-                amount of withdrawn token               
+                amount of withdrawn token, which on V3 falls short of the requested amount 
+                when the swap runs out of liquidity                
         """          
         
         amount_out = self.tDel.delta() if amount_out == None else amount_out
@@ -84,18 +85,18 @@ class WithdrawSwap(Process):
             out = Swap().apply(lp, trading_token, user_nm, res[trading_token.token_name])  
             withdrawn = out + p_out*amount_out 
 
-        elif(lp.version == UniswapExchangeData.VERSION_V3): 
+        elif(lp.version == UniswapExchangeData.VERSION_V3):
 
-            p_out = self._calc_univ3_withdraw_portion(lp, token_out, amount_out, lwr_tick, upr_tick)
-            
-             # Step 1: withdrawal
-            removeLiq = RemoveLiquidity()
-            res = removeLiq.apply(lp, token_out, user_nm, p_out*amount_out, lwr_tick, upr_tick)
+            # Step 1: withdrawal
+            liq = SettlementLPToken().apply(lp, token_out, amount_out, lwr_tick, upr_tick)
+            amount0, amount1 = RemoveLiquidity().burn_univ3(lp, user_nm, liq, lwr_tick, upr_tick)
+            res = {lp.token0:amount0, lp.token1:amount1}
         
-            # Step 2: swap
+            # Step 2: swap (an out-of-range position may hold none of the opposing token)
             trading_token = self.get_trading_token(lp, token_out)
-            out = Swap().apply(lp, trading_token, user_nm, res[trading_token.token_name]) 
-            withdrawn = abs(out)  + p_out*amount_out 
+            amount_swap = res[trading_token.token_name]
+            out = Swap().apply(lp, trading_token, user_nm, amount_swap) if amount_swap > 0 else 0
+            withdrawn = abs(out) + res[token_out.token_name]
 
         return withdrawn 
 
@@ -123,19 +124,6 @@ class WithdrawSwap(Process):
         trading_token = tokens[lp.token1] if token.token_name == lp.token0 else tokens[lp.token0]
         return trading_token  
 
-    def _calc_univ3_withdraw_portion(self, lp, token_in, amt, lwr_tick, upr_tick):
-
-        (x, y) = self._get_reserves(lp, token_in)
-        L = lp.get_liquidity()
-        gamma = 997/1000
-
-        dL = SettlementLPToken().apply(lp, token_in, amt, lwr_tick, upr_tick)
-        dx = dL*x/L
-        dy = dL*y/L
-        aswap = (gamma*dx)*(y-dy)/(x-dx+gamma*dx)
-
-        return dy/amt 
- 
     def _calc_univ2_withdraw_portion(self, lp, token_in, amt, lwr_tick, upr_tick):
 
         (x, y) = self._get_reserves(lp, token_in)
@@ -151,7 +139,6 @@ class WithdrawSwap(Process):
         return dy/amt 
 
     def _get_reserves(self, lp, token_in):
-        tokens = lp.factory.token_from_exchange[lp.name]
         if(lp.version == UniswapExchangeData.VERSION_V2):
             if(token_in.token_name == lp.token1):
                 x = lp.reserve0
@@ -160,13 +147,6 @@ class WithdrawSwap(Process):
                 x = lp.reserve1
                 y = lp.reserve0
 
-        elif(lp.version == UniswapExchangeData.VERSION_V3):   
-            if(token_in.token_name == lp.token1):
-                x = lp.get_virtual_reserve(tokens[lp.token0])
-                y = lp.get_virtual_reserve(tokens[lp.token1])
-            else: 
-                x = lp.get_virtual_reserve(tokens[lp.token1])
-                y = lp.get_virtual_reserve(tokens[lp.token0]) 
         return (x, y)        
     
         

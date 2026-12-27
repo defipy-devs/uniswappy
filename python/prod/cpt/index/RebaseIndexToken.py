@@ -82,6 +82,18 @@ class RebaseIndexToken():
         return itkn_amt if itkn_amt > 0 else 0  
 
     def calc_univ3_tkn_settlement(self, lp, token_in, dL, lwr_tick, upr_tick):
+
+        if(not UniV3Helper().is_in_range(lp, lwr_tick, upr_tick)):
+            # The position is all in one token, and its liquidity isn't part of 
+            # what the swap trades against
+            unit0, unit1 = UniV3Helper().calc_unit_amounts(lp, lwr_tick, upr_tick)
+            in_is_tkn0 = token_in.token_name == lp.token0
+            unit_in, unit_out = (unit0, unit1) if in_is_tkn0 else (unit1, unit0)
+            if(unit_in > 0):
+                return dL*unit_in
+            tokens = lp.factory.token_from_exchange[lp.name]
+            opposing = tokens[lp.token1] if in_is_tkn0 else tokens[lp.token0]
+            return UniV3Helper().quote(lp, opposing, dL*unit_out, lwr_tick, upr_tick)[0]
                 
         L = lp.get_active_liquidity()
         L_diff = (L - dL) 

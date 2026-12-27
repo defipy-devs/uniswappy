@@ -28,6 +28,8 @@ from ...utils.tools.v3 import TickMath
 from ...utils.tools.v3 import FullMath
 from ...utils.tools import SaferMath
 
+DEPOSIT_TOL = 1e-9
+
 class SwapDeposit(Process):
     
     """ Process to swap approx. half of single token X for token Y (and vice verse) and deposit proceeds
@@ -69,8 +71,8 @@ class SwapDeposit(Process):
                 
             Returns
             -------
-            (amount_in, amount_out) : float, float
-                token swap amounts                
+            deposited : float
+                amount of the input token used, for the swap and the deposit together                
         """          
         
         amount_in = self.tDel.delta() if amount_in == None else amount_in    
@@ -98,23 +100,21 @@ class SwapDeposit(Process):
 
             # Step 1: swap 
             p_in = self._calc_univ3_deposit_portion(lp, token_in, amount_in, lwr_tick, upr_tick)
-            amount_out = Swap().apply(lp, token_in, user_nm, p_in*amount_in)
-            
-            sqrt_P = lp.slot0.sqrtPriceX96/2**96
-            tokens = lp.factory.token_from_exchange[lp.name] 
+            amount_swap = p_in*amount_in
+            amount_out = abs(Swap().apply(lp, token_in, user_nm, amount_swap)) if amount_swap > 0 else 0
+            amount_rem = amount_in - amount_swap
 
-            # Step 2: deposit 
-            if(token_in.token_name == lp.token0):
-                balance1 = abs(amount_out) 
-                liq = UniV3Helper().calc_Ly(sqrt_P, balance1, lwr_tick, upr_tick)
-                deposited = liq/sqrt_P + p_in*amount_in
-                                
-            elif(token_in.token_name == lp.token1): 
-                balance0 = abs(amount_out) 
-                liq = UniV3Helper().calc_Lx(sqrt_P, balance0, lwr_tick, upr_tick)
-                deposited = liq*sqrt_P + p_in*amount_in
-                
-            lp.mint(user_nm, lwr_tick, upr_tick, liq)  
+            # Step 2: deposit, limited by whichever token runs out first
+            unit0, unit1 = UniV3Helper().calc_unit_amounts(lp, lwr_tick, upr_tick)
+            in_is_tkn0 = token_in.token_name == lp.token0
+            unit_in, unit_out = (unit0, unit1) if in_is_tkn0 else (unit1, unit0)
+
+            liq = amount_out/unit_out if unit_out > 0 else amount_rem/unit_in
+            if(liq*unit_in > amount_rem*(1 + DEPOSIT_TOL)):
+                liq = amount_rem/unit_in
+
+            (balance0, balance1) = lp.mint(user_nm, lwr_tick, upr_tick, liq)  
+            deposited = amount_swap + (balance0 if in_is_tkn0 else balance1)
                             
         return deposited  
 
@@ -143,35 +143,41 @@ class SwapDeposit(Process):
 
 
     def _calc_univ3_deposit_portion(self, lp, tkn, amt_tkn_in, lwr_tick, upr_tick):
-        bnds = [(0.35, 0.65)]
-        opt_tol = 1e-8
-        res = optimize.minimize(self._obj_func, x0 = 0.5, bounds=bnds, 
-                                args=(amt_tkn_in, lp, tkn, lwr_tick, upr_tick), 
-                                method='Nelder-Mead', tol=opt_tol)
-        return res.x[0]
+
+        """ _calc_univ3_deposit_portion
+
+            Portion of the input token to swap so that what is left, and what the swap returns, 
+            are in the ratio that the range takes. This can be anywhere from 0 to 1: about half 
+            when the range is centred on the price, and nothing when the range only takes the 
+            input token.
+        """ 
+
+        args = (amt_tkn_in, lp, tkn, lwr_tick, upr_tick)
+        if(self._deposit_excess(0, *args) <= 0):
+            return 0.0
+        if(self._deposit_excess(1, *args) >= 0):
+            return 1.0
+        return optimize.brentq(self._deposit_excess, 0, 1, args=args, xtol=1e-15)
     
-    def _obj_func(self, alpha, amt_tkn_in, lp, token_in, lwr_tick, upr_tick):
-        opt_tol = 1e-8         
-        swap_in = amt_tkn_in*alpha
-        amt_tkn0, sqrtp_cur  = UniV3Helper().quote(lp, token_in, swap_in, lwr_tick, upr_tick)
+    def _deposit_excess(self, alpha, amt_tkn_in, lp, token_in, lwr_tick, upr_tick):
+
+        # Positive when too little is swapped, and negative when too much is
+
         sqrtp_pa = TickMath.getSqrtRatioAtTick(lwr_tick)/2**96
         sqrtp_pb = TickMath.getSqrtRatioAtTick(upr_tick)/2**96    
-        
-        if(token_in.token_name == lp.token0):
-            sqrtp_cur = 1/sqrtp_cur
+        in_is_tkn0 = token_in.token_name == lp.token0
+
+        amt_out, sqrtp_cur = 0, lp.slot0.sqrtPriceX96/2**96
+        if(alpha > 0):
+            amt_out, sqrtp_cur = UniV3Helper().quote(lp, token_in, amt_tkn_in*alpha, lwr_tick, upr_tick)
+            sqrtp_cur = 1/sqrtp_cur if in_is_tkn0 else sqrtp_cur
             
-        dPy = (sqrtp_cur - sqrtp_pa)
-        dPx = (1/sqrtp_cur - 1/sqrtp_pb) 
+        sqrtp_cur = min(max(sqrtp_cur, sqrtp_pa), sqrtp_pb)
+        unit0 = 1/sqrtp_cur - 1/sqrtp_pb 
+        unit1 = sqrtp_cur - sqrtp_pa
+        unit_in, unit_out = (unit0, unit1) if in_is_tkn0 else (unit1, unit0)
         
-        if(token_in.token_name == lp.token0):
-            dL = amt_tkn0/dPy 
-            amt_deposit = dL*dPx
-        elif(token_in.token_name == lp.token1): 
-            dL = amt_tkn0/dPx 
-            amt_deposit = dL*dPy
-        
-        diff = amt_tkn_in - (swap_in + amt_deposit) 
-        return abs(diff)+opt_tol
+        return amt_tkn_in*(1 - alpha)*unit_out - amt_out*unit_in
 
     
     def _calc_univ2_deposit_portion(self, lp, token_in, dx):

@@ -144,7 +144,8 @@ class UniswapV3Exchange(IExchange, LPERC20):
         self.symbol = exchg_struct.symbol
         self.precision = exchg_struct.precision
         self.last_liquidity_deposit = 0
-        self.total_supply = 0
+        self.total_supply = 0    # all liquidity, in range or not
+        self.liquidity = 0       # liquidity in range at the current price
         self.slot0 = Slot0(0, 0, 0)
         self.positions = {}
         self.ticks = {}
@@ -602,7 +603,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
             else (slot0Start.feeProtocol >> 4)
         )
 
-        cache = SwapCache(feeProtocol, self.total_supply)
+        cache = SwapCache(feeProtocol, self.liquidity)
 
         exactInput = amountSpecified > 0
 
@@ -921,10 +922,20 @@ class UniswapV3Exchange(IExchange, LPERC20):
         
         """ get_liquidity
 
-            Get liquidity of exchange pool         
+            Get gross liquidity of exchange pool, whether or not it is in range         
         """          
-
+        
         return self.convert_to_human(self.total_supply)         
+
+    def get_active_liquidity(self):  
+        
+        """ get_active_liquidity
+
+            Get liquidity that is in range at the current price, which is what a 
+            swap trades against         
+        """          
+        
+        return self.convert_to_human(self.liquidity)         
             
     def get_reserve(self, token):  
         
@@ -958,7 +969,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
         """         
         
         sqrt_P = self.slot0.sqrtPriceX96/2**96
-        liq = self.get_liquidity()
+        liq = self.get_active_liquidity()
         
         if(token.token_name == self.token0):
             return liq/sqrt_P
@@ -981,7 +992,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
             self.liquidity_providers[recipient] = self.liquidity_providers[recipient] + amount
             
         elif((recipient in self.liquidity_providers) and (amount <= 0)):
-            if(self.liquidity_providers[recipient] > abs(amount)):   
+            if(self.liquidity_providers[recipient] >= abs(amount)):   
                 self.liquidity_providers[recipient] = self.liquidity_providers[recipient] + amount
             else:
                 assert False, 'UniswapV3: INSUFFICIENT_SUBTRACT_AMOUNT' 
@@ -1111,6 +1122,9 @@ class UniswapV3Exchange(IExchange, LPERC20):
                     TickMath.getSqrtRatioAtTick(params.tickLower),
                     self.slot0.sqrtPriceX96,
                     params.liquidityDelta,
+                )
+                self.liquidity = LiquidityMath.addDelta(
+                    self.liquidity, params.liquidityDelta
                 )
             else:
                 ## current tick is above the passed range; liquidity can only become in range by crossing from right to

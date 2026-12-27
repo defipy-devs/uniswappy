@@ -128,6 +128,10 @@ class LPQuote():
            
         opposing_tkn = self.get_opposing_token(lp, tkn)
 
+        if(lp.version == UniswapExchangeData.VERSION_V3 and lp.total_supply > 0 and lp.liquidity == 0):
+            # No liquidity in range, so no virtual reserves to take a ratio of
+            return lp.get_price(tkn)
+
         if(tkn.token_name == lp.token0):
             reserve0 = self.get_reserve(lp, tkn, lwr_tick, upr_tick)
             reserve1 = self.get_reserve(lp, opposing_tkn, lwr_tick, upr_tick)

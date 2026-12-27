@@ -86,8 +86,12 @@ class SettlementLPToken():
             return dL
 
     def calc_univ3_lp_settlement(self, lp, token_in, itkn_amt, lwr_tick, upr_tick):
+
+        if(not UniV3Helper().is_in_range(lp, lwr_tick, upr_tick)):
+            return self._calc_univ3_out_of_range(lp, token_in, itkn_amt, lwr_tick, upr_tick)
+
         # Full Decimal path to avoid catastrophic cancellation in discriminant
-        L = Decimal(str(lp.get_liquidity()))
+        L = Decimal(str(lp.get_active_liquidity()))
         Q96 = Decimal(str(2**96))
         itkn_amt = Decimal(str(itkn_amt))
         fee = Decimal(997)
@@ -114,6 +118,27 @@ class SettlementLPToken():
 
         discriminant = b * b - 4 * a * c
         return float((-b + discriminant.sqrt()) / (2 * a))
+
+    def _calc_univ3_out_of_range(self, lp, token_in, itkn_amt, lwr_tick, upr_tick):
+
+        # The position is all in one token, and its liquidity isn't part of what a 
+        # swap trades against
+        unit0, unit1 = UniV3Helper().calc_unit_amounts(lp, lwr_tick, upr_tick)
+        in_is_tkn0 = token_in.token_name == lp.token0
+        unit_in, unit_out = (unit0, unit1) if in_is_tkn0 else (unit1, unit0)
+        if(unit_in > 0):
+            return itkn_amt/unit_in
+
+        # Opposing token needed to swap for itkn_amt
+        L = lp.get_active_liquidity()
+        sqrtp_cur = lp.slot0.sqrtPriceX96/2**96
+        sqrtp_cur = sqrtp_cur if in_is_tkn0 else 1/sqrtp_cur
+        if(L == 0 or itkn_amt >= L/sqrtp_cur):
+            raise ValueError(
+                'SettlementLPToken: not enough liquidity in range to swap for {} {}'.format(
+                    itkn_amt, token_in.token_name))
+        sqrtp_next = 1/(1/sqrtp_cur - itkn_amt/L)
+        return L*(sqrtp_next - sqrtp_cur)*1000/997/unit_out
 
     def get_reserves(self, lp, token_in):
         tokens = lp.factory.token_from_exchange[lp.name]

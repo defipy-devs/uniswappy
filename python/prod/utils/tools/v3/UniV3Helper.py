@@ -31,7 +31,7 @@ class UniV3Helper():
 
     def quote(self, lp, token_in, amt_tkn, lwr_tick, upr_tick):
         
-        fee = 997 
+        fee = self.fee_multiplier(lp)
         L = lp.get_active_liquidity()
         if(L == 0):
             raise ValueError('UniswapV3: no liquidity in range at the current price')
@@ -48,6 +48,15 @@ class UniV3Helper():
         sqrtp_next = sqrtp_cur + (fee*amt_tkn) / (L*1000)
         return L * (1/sqrtp_cur - 1/sqrtp_next), sqrtp_next    
 
+
+    def fee_multiplier(self, lp):
+
+        """ fee_multiplier
+
+            Thousandths of the input amount left after the pool's fee (997 at 0.3%)             
+        """          
+
+        return (10**6 - lp.fee)/1000
 
     #def get_price_tick(self, human_price):  
     #    return math.floor(math.log((human_price)**2)/math.log(1.0001))   

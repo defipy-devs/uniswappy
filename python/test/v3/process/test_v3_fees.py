@@ -50,5 +50,37 @@ class TestFeeTotals(unittest.TestCase):
         self.assertAlmostEqual(lp.collected_fee0, 101*0.003, places = 9)
 
 
+class TestFeeTiers(unittest.TestCase):
+
+    def test_quote_matches_swap(self):
+        for fee in SPACING:
+            for k in (0, 1):
+                lp, eth, dai = setup_pool(fee)
+                quote = LPQuote().get_amount(lp, (eth, dai)[k], 10, *WIDE)
+                self.assertAlmostEqual(quote, Swap().apply(lp, (eth, dai)[k], USER, 10), places = 9)
+
+    def test_single_token_amounts(self):
+        rng = (16200, 30000)
+        for fee in SPACING:
+            for k in (0, 1):
+                for process in (SwapDeposit, WithdrawSwap):
+                    lp, eth, dai = setup_pool(fee)
+                    before = lp.get_reserve(eth), lp.get_reserve(dai)
+                    out = process().apply(lp, (eth, dai)[k], USER, 10, *rng)
+                    after = lp.get_reserve(eth), lp.get_reserve(dai)
+                    self.assertAlmostEqual(out, 10, places = 7, msg = (fee, k))
+                    self.assertAlmostEqual(abs(after[k] - before[k]), 10, places = 7)
+                    self.assertAlmostEqual(after[1 - k], before[1 - k], places = 7)
+
+    def test_liquidity_and_token_quotes_are_inverse(self):
+        for fee in SPACING:
+            for rng in ((16200, 30000), ABOVE):
+                for k in (0, 1):
+                    lp, eth, dai = setup_pool(fee)
+                    tkn = (eth, dai)[k]
+                    dL = SettlementLPToken().apply(lp, tkn, 10, *rng)
+                    self.assertAlmostEqual(RebaseIndexToken().apply(lp, tkn, dL, *rng), 10, places = 8)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -94,7 +94,7 @@ class SettlementLPToken():
         L = Decimal(str(lp.get_active_liquidity()))
         Q96 = Decimal(str(2**96))
         itkn_amt = Decimal(str(itkn_amt))
-        fee = Decimal(997)
+        fee = Decimal(str(UniV3Helper().fee_multiplier(lp)))
 
         if(token_in.token_name == lp.token0):
             sqrtp_cur = Decimal(str(lp.slot0.sqrtPriceX96)) / Q96
@@ -138,7 +138,7 @@ class SettlementLPToken():
                 'SettlementLPToken: not enough liquidity in range to swap for {} {}'.format(
                     itkn_amt, token_in.token_name))
         sqrtp_next = 1/(1/sqrtp_cur - itkn_amt/L)
-        return L*(sqrtp_next - sqrtp_cur)*1000/997/unit_out
+        return L*(sqrtp_next - sqrtp_cur)*1000/UniV3Helper().fee_multiplier(lp)/unit_out
 
     def get_reserves(self, lp, token_in):
         tokens = lp.factory.token_from_exchange[lp.name]

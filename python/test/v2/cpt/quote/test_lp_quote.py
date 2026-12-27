@@ -69,6 +69,20 @@ class TestLPQuote(unittest.TestCase):
         amt = LPQuote(False).get_amount_from_lp(self.lp, self.eth, some_lp_amt)
         self.assertGreater(amt, 0)
 
+    def test_get_amount_from_lp_with_fee(self):
+        # 100 LP of 10000 (1000 ETH, 100000 DAI): 1% of both tokens, with the
+        # DAI swapped to ETH; the total is then quoted in DAI at 0.3% fee.
+        eth = 10 + 990 * 0.997 * 1000 / (99000 + 0.997 * 1000)
+        dai = 100000 * 0.997 * eth / (1000 + 0.997 * eth)
+        amt = LPQuote(True, True).get_amount_from_lp(self.lp, self.eth, 100)
+        self.assertAlmostEqual(amt, dai, places=6)
+        self.assertLess(amt, LPQuote(True, False).get_amount_from_lp(self.lp, self.eth, 100))
+
+        dai = 1000 + 99000 * 0.997 * 10 / (990 + 0.997 * 10)
+        eth = 1000 * 0.997 * dai / (100000 + 0.997 * dai)
+        amt = LPQuote(True, True).get_amount_from_lp(self.lp, self.dai, 100)
+        self.assertAlmostEqual(amt, eth, places=6)
+
     def test_get_lp_from_amount(self):
         lp_amt = LPQuote(False).get_lp_from_amount(self.lp, self.eth, 100)
         self.assertGreater(lp_amt, 0)

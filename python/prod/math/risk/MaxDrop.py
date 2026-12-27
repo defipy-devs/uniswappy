@@ -52,7 +52,7 @@ class MaxDrop():
         idx = np.argmax(d_downs)
         self.__pnt1 = (arg_maxis[idx], maxis[idx])
         self.__pnt2 = (idx, arr[idx])
-        self.__drop = self.calc_drop()
+        self.__drop = self.calc()
         return self.__pnt1, self.__pnt2, self.__drop  
  
     def calc(self):

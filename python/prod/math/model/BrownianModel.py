@@ -49,7 +49,7 @@ class BrownianModel():
         if n_step < 30:
             print("WARNING! The number of steps is small. It may not generate a good stochastic process sequence!")
         
-        w = np.ones(n_step)*self.x0
+        w = np.ones(n_step)*self.__x0
         
         for i in range(1,n_step):
             # Sampling from the Normal distribution with probability 1/2
@@ -63,7 +63,7 @@ class BrownianModel():
         if n_step < 30:
             print("WARNING! The number of steps is small. It may not generate a good stochastic process sequence!")
         
-        w = np.ones(n_step)*self.x0
+        w = np.ones(n_step)*self.__x0
         
         for i in range(1,n_step):
             # Sampling from the Normal distribution

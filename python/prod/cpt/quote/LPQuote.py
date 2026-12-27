@@ -240,6 +240,10 @@ class LPQuote():
         
         if(amount_lp_in > 0):
             itkn_amt = RebaseIndexToken().apply(lp, tkn, amount_lp_in, lwr_tick, upr_tick)
+            if(self.quote_opposing and self.include_fee and lp.version == UniswapExchangeData.VERSION_V2):
+                # The V2 fee quote takes and returns human units, while
+                # itkn_amt is in machine units
+                return self.get_amount(lp, tkn, lp.convert_to_human(itkn_amt))
             amt_out = self.get_amount(lp, tkn, itkn_amt, lwr_tick, upr_tick) if self.quote_opposing else itkn_amt
         else:
             amt_out = 0

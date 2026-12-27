@@ -91,6 +91,9 @@ class SwapState:
     ## list of ticks crossed during the swap
     ticksCrossed: list
 
+    ## swap fees paid to liquidity providers, in the input token
+    lpFee: int = 0
+
 @dataclass
 class StepComputations:
     ## the price at the beginning of the step
@@ -676,6 +679,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
 
             ## update global fee tracker
             if state.liquidity > 0:
+                state.lpFee += step.feeAmount
                 state.feeGrowthGlobalX128 += FullMath.mulDiv(
                     step.feeAmount, FixedPoint128_Q128, state.liquidity
                 )
@@ -756,7 +760,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
         amount0 = self.convert_to_human(amount0)
         amount1 = self.convert_to_human(amount1)
         liquidity = self.convert_to_human(state.liquidity)
-        self._update_fees()
+        self._update_fees(state.lpFee, zeroForOne)
         
         return (
             recipient,
@@ -1003,10 +1007,12 @@ class UniswapV3Exchange(IExchange, LPERC20):
         elif((recipient not in self.liquidity_providers) and (amount <= 0)):
             assert False, 'UniswapV3: INSUFFICIENT_ADD_AMOUNT'     
             
-    def _update_fees(self): 
-        liquidity = UniV3Helper().gwei2dec(self.total_supply)
-        self.collected_fee0 = liquidity*self.feeGrowthGlobal0X128/2**128
-        self.collected_fee1 = liquidity*self.feeGrowthGlobal1X128/2**128
+    def _update_fees(self, fee, zeroForOne): 
+        # Running totals in human units, over every liquidity provider
+        if zeroForOne:
+            self.collected_fee0 += UniV3Helper().gwei2dec(fee)
+        else:
+            self.collected_fee1 += UniV3Helper().gwei2dec(fee)
     
     def _swap(self, inputToken, amounts, recipient, sqrtPriceLimitX96):
         [amountIn, amountOut] = amounts

@@ -40,6 +40,9 @@ class PositionInfo:
     ## the fees owed to the position owner in token0#token1 => uint128
     tokensOwed0: int
     tokensOwed1: int
+    ## the part of tokensOwed that burn has already taken out of the reserves
+    tokensBurned0: int = 0
+    tokensBurned1: int = 0
 
 
 ### @notice Returns the Info struct of a position, given an owner and position boundaries

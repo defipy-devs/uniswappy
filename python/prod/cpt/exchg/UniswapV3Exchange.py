@@ -91,6 +91,9 @@ class SwapState:
     ## list of ticks crossed during the swap
     ticksCrossed: list
 
+    ## swap fees paid to liquidity providers, in the input token
+    lpFee: int = 0
+
 @dataclass
 class StepComputations:
     ## the price at the beginning of the step
@@ -322,14 +325,18 @@ class UniswapV3Exchange(IExchange, LPERC20):
         tokens = self.factory.token_from_exchange[self.name]
         assert tokens.get(self.token0) and tokens.get(self.token1), 'UniswapV3: TOKEN_UNAVAILABLE' 
         
-        if amount0 > 0:
-            position.tokensOwed0 -= amount0
-            tokens.get(self.token0).deposit(recipient, amount0)
-            #self.ledger.transferToken(self, recipient, self.token0, amount0)
-        if amount1 > 0:
-            position.tokensOwed1 -= amount1
-            tokens.get(self.token1).deposit(recipient, amount1) 
-            #self.ledger.transferToken(self, recipient, self.token1, amount1)
+        # Burned liquidity left the reserves in burn, so only fees leave them here
+        burned0 = min(amount0, position.tokensBurned0)
+        burned1 = min(amount1, position.tokensBurned1)
+
+        position.tokensOwed0 -= amount0
+        position.tokensOwed1 -= amount1
+        position.tokensBurned0 -= burned0
+        position.tokensBurned1 -= burned1
+
+        tokens.get(self.token0).transfer(recipient, amount0 - burned0)
+        tokens.get(self.token1).transfer(recipient, amount1 - burned1)
+        self._update(tokens.get(self.token0).token_total, tokens.get(self.token1).token_total)
   
         amount0 = self.convert_to_human(amount0)
         amount1 = self.convert_to_human(amount1)        
@@ -399,6 +406,8 @@ class UniswapV3Exchange(IExchange, LPERC20):
         if amount0 > 0 or amount1 > 0:
             position.tokensOwed0 += amount0
             position.tokensOwed1 += amount1
+            position.tokensBurned0 += amount0
+            position.tokensBurned1 += amount1
 
         amount = self.convert_to_human(amount)   
         amount0 = self.convert_to_human(amount0)
@@ -676,6 +685,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
 
             ## update global fee tracker
             if state.liquidity > 0:
+                state.lpFee += step.feeAmount
                 state.feeGrowthGlobalX128 += FullMath.mulDiv(
                     step.feeAmount, FixedPoint128_Q128, state.liquidity
                 )
@@ -756,7 +766,7 @@ class UniswapV3Exchange(IExchange, LPERC20):
         amount0 = self.convert_to_human(amount0)
         amount1 = self.convert_to_human(amount1)
         liquidity = self.convert_to_human(state.liquidity)
-        self._update_fees()
+        self._update_fees(state.lpFee, zeroForOne)
         
         return (
             recipient,
@@ -1003,10 +1013,12 @@ class UniswapV3Exchange(IExchange, LPERC20):
         elif((recipient not in self.liquidity_providers) and (amount <= 0)):
             assert False, 'UniswapV3: INSUFFICIENT_ADD_AMOUNT'     
             
-    def _update_fees(self): 
-        liquidity = UniV3Helper().gwei2dec(self.total_supply)
-        self.collected_fee0 = liquidity*self.feeGrowthGlobal0X128/2**128
-        self.collected_fee1 = liquidity*self.feeGrowthGlobal1X128/2**128
+    def _update_fees(self, fee, zeroForOne): 
+        # Running totals in human units, over every liquidity provider
+        if zeroForOne:
+            self.collected_fee0 += UniV3Helper().gwei2dec(fee)
+        else:
+            self.collected_fee1 += UniV3Helper().gwei2dec(fee)
     
     def _swap(self, inputToken, amounts, recipient, sqrtPriceLimitX96):
         [amountIn, amountOut] = amounts

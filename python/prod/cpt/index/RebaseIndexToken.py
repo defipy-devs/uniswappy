@@ -97,6 +97,7 @@ class RebaseIndexToken():
                 
         L = lp.get_active_liquidity()
         L_diff = (L - dL) 
+        fee = UniV3Helper().fee_multiplier(lp)
         if(token_in.token_name == lp.token0):
             sqrtp_pa = TickMath.getSqrtRatioAtTick(lwr_tick)/2**96
             sqrtp_pb = TickMath.getSqrtRatioAtTick(upr_tick)/2**96 
@@ -105,7 +106,7 @@ class RebaseIndexToken():
             dPx = (1/sqrtp_cur - 1/sqrtp_pb)  
             dx = dL*dPx
             dy = dL*dPy    
-            sqrtp_next = sqrtp_cur + (997*dy)/(L_diff*1000) 
+            sqrtp_next = sqrtp_cur + (fee*dy)/(L_diff*1000) 
             itkn_amt = dx + L_diff * (1/sqrtp_cur - 1/sqrtp_next)
         elif(token_in.token_name == lp.token1):
             sqrtp_cur = 2**96/lp.slot0.sqrtPriceX96
@@ -115,7 +116,7 @@ class RebaseIndexToken():
             dPx = (sqrtp_cur - sqrtp_pb)
             dx = dL*dPx
             dy = dL*dPy
-            sqrtp_next = sqrtp_cur + (997*dx)/(L_diff*1000) 
+            sqrtp_next = sqrtp_cur + (fee*dx)/(L_diff*1000) 
             itkn_amt = dy + L_diff * (1/sqrtp_cur - 1/sqrtp_next)
 
         return itkn_amt if itkn_amt > 0 else 0 

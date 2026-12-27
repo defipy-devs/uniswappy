@@ -96,18 +96,32 @@ class CorrectReserves:
                 Price (eg. market price from 0x API)               
         """         
         
+        self._check_reachable(p)
         do_update = True  
-        max_tries = 5; c = 0
-        while(do_update and c <= MAX_ATTEMPTS):
-            c=+1
+        c = 0
+        while(do_update and c < MAX_ATTEMPTS):
+            c += 1
             try: 
                 self._update(p, lwr_tick, upr_tick)
                 do_update = False 
-            except:
+            except Exception:
                 p = p + np.random.normal(0, 0.001)  
                 do_update = True 
                 
-        assert c != MAX_ATTEMPTS, 'Uniswap: RESERVE_CORRECTION_FAILURE'   
+        assert not do_update, 'Uniswap: RESERVE_CORRECTION_FAILURE'   
+        
+    def _check_reachable(self, p):
+
+        # Beyond its outermost V3 position a pool has nothing left to trade, and a 
+        # swap would push the price on to the end of the tick scale
+        if(self.lp.version == UniswapExchangeData.VERSION_V3 and self.lp.ticks):
+            lwr_price = UniV3Helper().tick_to_price(min(self.lp.ticks))
+            upr_price = UniV3Helper().tick_to_price(max(self.lp.ticks))
+            if(not lwr_price < p < upr_price):
+                raise ValueError(
+                    'CorrectReserves: price {} is outside the pool\'s liquidity, which runs from '
+                    '{} to {}'.format(p, lwr_price, upr_price)
+                )
         
     def get_x_tkn(self): 
         

@@ -87,7 +87,7 @@ class SettlementLPToken():
 
     def calc_univ3_lp_settlement(self, lp, token_in, itkn_amt, lwr_tick, upr_tick):
         # Full Decimal path to avoid catastrophic cancellation in discriminant
-        L = Decimal(str(lp.get_liquidity()))
+        L = Decimal(str(lp.get_active_liquidity()))
         Q96 = Decimal(str(2**96))
         itkn_amt = Decimal(str(itkn_amt))
         fee = Decimal(997)

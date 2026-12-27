@@ -83,7 +83,7 @@ class RebaseIndexToken():
 
     def calc_univ3_tkn_settlement(self, lp, token_in, dL, lwr_tick, upr_tick):
                 
-        L = lp.get_liquidity()
+        L = lp.get_active_liquidity()
         L_diff = (L - dL) 
         if(token_in.token_name == lp.token0):
             sqrtp_pa = TickMath.getSqrtRatioAtTick(lwr_tick)/2**96

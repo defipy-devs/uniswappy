@@ -32,7 +32,10 @@ class UniV3Helper():
     def quote(self, lp, token_in, amt_tkn, lwr_tick, upr_tick):
         
         fee = 997 
-        L = lp.get_liquidity()
+        L = lp.get_active_liquidity()
+        if(L == 0):
+            raise ValueError('UniswapV3: no liquidity in range at the current price')
+
         if(token_in.token_name == lp.token0):
             sqrtp_cur = Q96/lp.slot0.sqrtPriceX96
             sqrtp_pa = Q96/TickMath.getSqrtRatioAtTick(lwr_tick)

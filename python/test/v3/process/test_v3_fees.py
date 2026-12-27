@@ -82,5 +82,38 @@ class TestFeeTiers(unittest.TestCase):
                     self.assertAlmostEqual(RebaseIndexToken().apply(lp, tkn, dL, *rng), 10, places = 8)
 
 
+class TestCollect(unittest.TestCase):
+
+    RNG = (16200, 30000)
+
+    def test_fees_leave_the_pool(self):
+        lp, eth, dai = setup_pool()
+        Swap().apply(lp, eth, USER, 100)
+        before = lp.get_reserve(eth), lp.get_reserve(dai)
+        lp.burn(USER, *self.RNG, 0)             # credits the fees to the position
+        (_, _, _, amt0, amt1) = lp.collect(USER, *self.RNG, 1e6, 1e6)
+        self.assertAlmostEqual(amt0, 0.3, places = 9)
+        self.assertEqual(amt1, 0)
+        self.assertAlmostEqual(before[0] - lp.get_reserve(eth), 0.3, places = 9)
+        self.assertEqual(lp.get_reserve(dai), before[1])
+        self.assertEqual(lp.collect(USER, *self.RNG, 1e6, 1e6)[3:], (0, 0))
+
+    def test_burned_liquidity_leaves_only_once(self):
+        lp, eth, dai = setup_pool()
+        Swap().apply(lp, eth, USER, 100)
+        before = lp.get_reserve(eth), lp.get_reserve(dai)
+        (_, _, _, _, out0, out1) = lp.burn(USER, *self.RNG, 1000)
+        got = [0, 0]
+        for _ in range(20):                      # in parts, then the rest
+            part = lp.collect(USER, *self.RNG, 1, 50)[3:]
+            got = [got[0] + part[0], got[1] + part[1]]
+        rest = lp.collect(USER, *self.RNG, 1e6, 1e6)[3:]
+        got = [got[0] + rest[0], got[1] + rest[1]]
+        self.assertAlmostEqual(got[0], out0 + 0.3, places = 9)
+        self.assertAlmostEqual(got[1], out1, places = 9)
+        self.assertAlmostEqual(before[0] - lp.get_reserve(eth), got[0], places = 9)
+        self.assertAlmostEqual(before[1] - lp.get_reserve(dai), got[1], places = 9)
+
+
 if __name__ == '__main__':
     unittest.main()

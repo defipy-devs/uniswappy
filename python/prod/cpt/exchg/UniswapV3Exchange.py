@@ -325,14 +325,18 @@ class UniswapV3Exchange(IExchange, LPERC20):
         tokens = self.factory.token_from_exchange[self.name]
         assert tokens.get(self.token0) and tokens.get(self.token1), 'UniswapV3: TOKEN_UNAVAILABLE' 
         
-        if amount0 > 0:
-            position.tokensOwed0 -= amount0
-            tokens.get(self.token0).deposit(recipient, amount0)
-            #self.ledger.transferToken(self, recipient, self.token0, amount0)
-        if amount1 > 0:
-            position.tokensOwed1 -= amount1
-            tokens.get(self.token1).deposit(recipient, amount1) 
-            #self.ledger.transferToken(self, recipient, self.token1, amount1)
+        # Burned liquidity left the reserves in burn, so only fees leave them here
+        burned0 = min(amount0, position.tokensBurned0)
+        burned1 = min(amount1, position.tokensBurned1)
+
+        position.tokensOwed0 -= amount0
+        position.tokensOwed1 -= amount1
+        position.tokensBurned0 -= burned0
+        position.tokensBurned1 -= burned1
+
+        tokens.get(self.token0).transfer(recipient, amount0 - burned0)
+        tokens.get(self.token1).transfer(recipient, amount1 - burned1)
+        self._update(tokens.get(self.token0).token_total, tokens.get(self.token1).token_total)
   
         amount0 = self.convert_to_human(amount0)
         amount1 = self.convert_to_human(amount1)        
@@ -402,6 +406,8 @@ class UniswapV3Exchange(IExchange, LPERC20):
         if amount0 > 0 or amount1 > 0:
             position.tokensOwed0 += amount0
             position.tokensOwed1 += amount1
+            position.tokensBurned0 += amount0
+            position.tokensBurned1 += amount1
 
         amount = self.convert_to_human(amount)   
         amount0 = self.convert_to_human(amount0)

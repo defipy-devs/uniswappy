@@ -23,3 +23,26 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install . pytest
       - run: python -m pytest python/test -q
+
+  # DeFiPy's own tests, run against this version of uniswappy. A failure means the
+  # change breaks DeFiPy, or that DeFiPy needs an update to go with it.
+  defipy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: uniswappy
+      - uses: actions/checkout@v7
+        with:
+          repository: defipy-devs/defipy
+          path: defipy
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: >
+          pip install ./uniswappy "./defipy[agentic]" pytest
+          "git+https://github.com/defipy-devs/balancerpy@main"
+          "git+https://github.com/defipy-devs/stableswappy@main"
+      - run: python -m pytest python/test -q
+        working-directory: defipy

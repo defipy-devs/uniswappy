@@ -15,7 +15,7 @@
 
 import math
 from decimal import Decimal
-from . import TickMath
+from . import SwapMath, TickMath
 
 Q96 = 2**96
 GWEI_PRECISION = 18
@@ -29,24 +29,63 @@ class UniV3Helper():
     def __init__(self):
         pass
 
-    def quote(self, lp, token_in, amt_tkn, lwr_tick, upr_tick):
-        
-        fee = self.fee_multiplier(lp)
-        L = lp.get_active_liquidity()
-        if(L == 0):
+    def quote(self, lp, token_in, amt_tkn, lwr_tick = None, upr_tick = None):
+
+        """ quote
+
+            Quote a swap without changing the pool. Steps through the ticks in the same integer 
+            math as UniswapV3Exchange.swap, so it returns what the swap would.
+                
+            Parameters
+            -----------------
+            lp : UniswapV3Exchange
+                Uniswap V3 LP    
+            token_in : ERC20
+                Token being swapped in 
+            amt_tkn : float
+                Amount of token being swapped in, before the fee
+            lwr_tick, upr_tick : int
+                Not used; the pool's own ticks decide the quote. Kept for existing callers
+
+            Returns
+            -----------------
+            (amt_out, sqrtp_next) : (float, float)
+                Amount of the opposing token out, and the square root of the price after the 
+                swap, in token_in per opposing token   
+        """          
+
+        if(token_in.token_name not in (lp.token0, lp.token1)):
+            raise ValueError('UniswapV3: WRONG_INPUT_TOKEN')
+        if(lp.liquidity == 0):
             raise ValueError('UniswapV3: no liquidity in range at the current price')
 
-        if(token_in.token_name == lp.token0):
-            sqrtp_cur = Q96/lp.slot0.sqrtPriceX96
-            sqrtp_pa = Q96/TickMath.getSqrtRatioAtTick(lwr_tick)
-            sqrtp_pb = Q96/TickMath.getSqrtRatioAtTick(upr_tick)       
-        elif(token_in.token_name == lp.token1):
-            sqrtp_cur = lp.slot0.sqrtPriceX96/Q96
-            sqrtp_pa = TickMath.getSqrtRatioAtTick(lwr_tick)/Q96
-            sqrtp_pb = TickMath.getSqrtRatioAtTick(upr_tick)/Q96 
-     
-        sqrtp_next = sqrtp_cur + (fee*amt_tkn) / (L*1000)
-        return L * (1/sqrtp_cur - 1/sqrtp_next), sqrtp_next    
+        remaining = lp.convert_to_machine(amt_tkn)
+        if(remaining < 0):
+            raise ValueError('UniswapV3: quote amount must not be negative')
+
+        zero_for_one = token_in.token_name == lp.token0
+        limit = TickMath.MIN_SQRT_RATIO + 1 if zero_for_one else TickMath.MAX_SQRT_RATIO - 1
+        sqrtp, tick, liquidity = lp.slot0.sqrtPriceX96, lp.slot0.tick, lp.liquidity
+        amt_out = 0
+
+        while(remaining != 0 and sqrtp != limit):
+            tick_next, initialized = lp.nextTick(tick, zero_for_one)
+            sqrtp_tick = TickMath.getSqrtRatioAtTick(tick_next)
+            target = max(sqrtp_tick, limit) if zero_for_one else min(sqrtp_tick, limit)
+
+            sqrtp, step_in, step_out, step_fee = SwapMath.computeSwapStep(
+                sqrtp, target, liquidity, remaining, lp.fee)
+            remaining -= step_in + step_fee
+            amt_out += step_out
+
+            if(sqrtp == sqrtp_tick):
+                if(initialized):
+                    net = lp.ticks[tick_next].liquidityNet
+                    liquidity += -net if zero_for_one else net
+                tick = tick_next - 1 if zero_for_one else tick_next
+
+        sqrtp_next = Q96/sqrtp if zero_for_one else sqrtp/Q96
+        return lp.convert_to_human(amt_out), sqrtp_next
 
 
     def fee_multiplier(self, lp):

@@ -59,13 +59,50 @@ class UniV3Helper():
         if(lp.liquidity == 0):
             raise ValueError('UniswapV3: no liquidity in range at the current price')
 
+        return self._walk_ticks(lp, token_in, amt_tkn)
+
+    def quote_after_burn(self, lp, token_in, amt_tkn, lwr_tick, upr_tick, liq):
+
+        """ quote_after_burn
+
+            Amount out, as in quote, once liquidity is burned from a position. The pool isn't 
+            changed.
+                
+            Parameters
+            -----------------
+            lp : UniswapV3Exchange
+                Uniswap V3 LP    
+            token_in : ERC20
+                Token being swapped in 
+            amt_tkn : float
+                Amount of token being swapped in, before the fee
+            lwr_tick, upr_tick : int
+                Ticks of the position 
+            liq : float
+                Liquidity burned from it
+
+            Returns
+            -----------------
+            amt_out : float
+                Amount of the opposing token out  
+        """          
+
+        liq = lp.convert_to_machine(liq)
+        burned = {lwr_tick: liq, upr_tick: -liq}
+        return self._walk_ticks(lp, token_in, amt_tkn, burned)[0]
+
+    def _walk_ticks(self, lp, token_in, amt_tkn, burned = {}):
+
+        # burned holds the liquidity to take off the net liquidity of each tick
+
         remaining = lp.convert_to_machine(amt_tkn)
         if(remaining < 0):
             raise ValueError('UniswapV3: quote amount must not be negative')
 
         zero_for_one = token_in.token_name == lp.token0
         limit = TickMath.MIN_SQRT_RATIO + 1 if zero_for_one else TickMath.MAX_SQRT_RATIO - 1
-        sqrtp, tick, liquidity = lp.slot0.sqrtPriceX96, lp.slot0.tick, lp.liquidity
+        sqrtp, tick = lp.slot0.sqrtPriceX96, lp.slot0.tick
+        liquidity = lp.liquidity - sum(liq for t, liq in burned.items() if t <= tick)
         amt_out = 0
 
         while(remaining != 0 and sqrtp != limit):
@@ -80,7 +117,7 @@ class UniV3Helper():
 
             if(sqrtp == sqrtp_tick):
                 if(initialized):
-                    net = lp.ticks[tick_next].liquidityNet
+                    net = lp.ticks[tick_next].liquidityNet - burned.get(tick_next, 0)
                     liquidity += -net if zero_for_one else net
                 tick = tick_next - 1 if zero_for_one else tick_next
 

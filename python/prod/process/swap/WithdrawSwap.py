@@ -16,6 +16,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License
 
+from scipy import optimize
 from ..Process import Process
 from .Swap import Swap
 from ..liquidity import RemoveLiquidity
@@ -24,6 +25,7 @@ from ...math.model import EventSelectionModel
 from ...utils.data import UniswapExchangeData
 from ...cpt.index import SettlementLPToken
 from ...utils.tools.v3 import FullMath
+from ...utils.tools.v3 import UniV3Helper
 import math
 
 class WithdrawSwap(Process):
@@ -88,7 +90,7 @@ class WithdrawSwap(Process):
         elif(lp.version == UniswapExchangeData.VERSION_V3):
 
             # Step 1: withdrawal
-            liq = SettlementLPToken().apply(lp, token_out, amount_out, lwr_tick, upr_tick)
+            liq = self._calc_univ3_withdraw_liquidity(lp, token_out, user_nm, amount_out, lwr_tick, upr_tick)
             amount0, amount1 = RemoveLiquidity().burn_univ3(lp, user_nm, liq, lwr_tick, upr_tick)
             res = {lp.token0:amount0, lp.token1:amount1}
         
@@ -123,6 +125,49 @@ class WithdrawSwap(Process):
         tokens = lp.factory.token_from_exchange[lp.name]
         trading_token = tokens[lp.token1] if token.token_name == lp.token0 else tokens[lp.token0]
         return trading_token  
+
+    def _calc_univ3_withdraw_liquidity(self, lp, token_out, user_nm, amount_out, lwr_tick, upr_tick):
+
+        """ _calc_univ3_withdraw_liquidity
+
+            Liquidity to burn so that the token it holds, plus what the swap returns for the 
+            opposing token, come to the requested amount. The swap is followed across ticks, 
+            and trades against what is left after the burn.
+        """ 
+
+        held = sum(lp.convert_to_human(position.liquidity) 
+                   for (lwr, upr, position) in lp.get_positions_for_owner(user_nm)
+                   if lwr == lwr_tick and upr == upr_tick)
+
+        if(held > 0):
+            args = (lp, token_out, amount_out, lwr_tick, upr_tick)
+            top = held
+            if(self._withdraw_excess(top, *args) < 0):
+                # Burning more can pay out less, as it leaves less to swap against. There is one 
+                # peak, since the payout is concave in the liquidity burned
+                top = optimize.minimize_scalar(
+                    lambda liq: -self._withdraw_excess(liq, *args), bounds=(0, held), method='bounded').x
+            if(self._withdraw_excess(top, *args) >= 0):
+                return optimize.brentq(self._withdraw_excess, 0, top, args=args, xtol=held*1e-15)
+
+        # More than the position can pay out
+        return SettlementLPToken().apply(lp, token_out, amount_out, lwr_tick, upr_tick)
+
+    def _withdraw_excess(self, liq, lp, token_out, amount_out, lwr_tick, upr_tick):
+
+        # Positive when burning liq pays out too much, and negative when it pays too little
+
+        unit0, unit1 = UniV3Helper().calc_unit_amounts(lp, lwr_tick, upr_tick)
+        out_is_tkn0 = token_out.token_name == lp.token0
+        unit_out, unit_swap = (unit0, unit1) if out_is_tkn0 else (unit1, unit0)
+
+        swapped = 0
+        if(liq*unit_swap > 0):
+            trading_token = self.get_trading_token(lp, token_out)
+            swapped = UniV3Helper().quote_after_burn(
+                lp, trading_token, liq*unit_swap, lwr_tick, upr_tick, liq)
+
+        return liq*unit_out + swapped - amount_out
 
     def _calc_univ2_withdraw_portion(self, lp, token_in, amt, lwr_tick, upr_tick):
 

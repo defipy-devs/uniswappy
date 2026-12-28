@@ -241,6 +241,31 @@ class TestWithdrawSwap(RangeCase):
                 ref.positions[rng] -= dL
                 self.close(dL*unit[k] + ref.swap(k == 1, dL*unit[1 - k]), amt, rng, 1e-8)
 
+    def test_withdraws_the_requested_amount_across_ticks(self):
+        # The swap leaves a range that is in use, or enters one that isn't yet. The pool 
+        # holds a second position there, so its liquidity changes on the way
+        for extra in (NARROW, ABOVE, BELOW):
+            for k, amt in ((0, 800), (1, 8000)):
+                if (extra, k) in ((ABOVE, 1), (BELOW, 0)):
+                    continue        # the swap moves the price away from this range
+                lp, eth, dai = setup_pool(WIDE)
+                lp.mint(OTHER, *extra, 5000)
+                ref, L = reference(lp), liquidity(lp, USER, WIDE)
+                active, before = lp.get_active_liquidity(), reserves(lp, eth, dai)
+
+                out = WithdrawSwap().apply(lp, (eth, dai)[k], USER, amt, *WIDE)
+
+                after = reserves(lp, eth, dai)
+                self.close(out, amt, (extra, k), 1e-8)
+                self.close(before[k] - after[k], amt, (extra, k), 1e-8)
+                self.close(after[1 - k], before[1 - k], (extra, k), 1e-8)
+
+                dL = L - liquidity(lp, USER, WIDE)
+                self.assertGreater(abs(active - dL - lp.get_active_liquidity()), 1, (extra, k))
+                unit = unit_amounts(ref.s, WIDE)
+                ref.positions[WIDE] -= dL
+                self.close(dL*unit[k] + ref.swap(k == 1, dL*unit[1 - k]), amt, (extra, k), 1e-8)
+
     def test_position_the_price_is_outside(self):
         for rng, k in ((ABOVE, 0), (BELOW, 1)):
             for want in (0, 1):

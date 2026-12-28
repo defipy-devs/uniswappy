@@ -14,6 +14,7 @@ Visit [**DeFiPy docs**](https://defipy.org) for full documentation
 ## 🔍 Install 
 ```
 > git clone https://github.com/defipy-devs/uniswappy
+> cd uniswappy
 > pip install .
 ```
 or
@@ -46,7 +47,7 @@ lp.summary()
 
 #### OUTPUT:
 Exchange ETH-TKN (LP) <br/>
-Reserves: ETH = 1000, TKN = 100000 <br/>
+Reserves: ETH = 1000.0, TKN = 100000.0 <br/>
 Liquidity: 10000.0 <br/><br/> 
 
 ```
@@ -56,7 +57,7 @@ lp.summary()
 
 #### OUTPUT:
 Exchange ETH-TKN (LP) <br/>
-Reserves: 990.1284196560293, TKN = 101000 <br/>
+Reserves: ETH = 990.1284196560293, TKN = 101000.0 <br/>
 Liquidity: 10000.0 <br/><br/> 
 
 
@@ -71,6 +72,11 @@ from uniswappy import *
 user_nm = 'user'
 eth_amount = 1000
 tkn_amount = 100000
+
+fee = 3000          # 0.3% fee tier
+tick_spacing = 60
+lwr_tick = UniV3Utils.getMinTick(tick_spacing)
+upr_tick = UniV3Utils.getMaxTick(tick_spacing)
 
 eth = ERC20("ETH", "0x09")
 tkn = ERC20("TKN", "0x111")
@@ -89,8 +95,8 @@ lp.summary()
 
 #### OUTPUT:
 Exchange ETH-TKN (LP) <br/>
-Reserves: ETH = 1000, TKN = 100000 <br/>
-Liquidity: 10000.0 <br/><br/> 
+Real Reserves: ETH = 1000.0, TKN = 100000.0 <br/>
+Gross Liquidity: 10000.0 <br/><br/> 
 
 ```
 out = Swap().apply(lp, tkn, user_nm, 1000)
@@ -99,8 +105,8 @@ lp.summary()
 
 #### OUTPUT:
 Exchange ETH-TKN (LP) <br/>
-Real Reserves: ETH = 990.1284196560293, TKN = 101000 <br/>
-Liquidity: 10000.0 <br/><br/> 
+Real Reserves: ETH = 990.1284196560293, TKN = 101000.0 <br/>
+Gross Liquidity: 10000.0 <br/><br/> 
 
 
 ## 0x Quant Terminal
@@ -156,7 +162,7 @@ Tests cover V2 and V3 functionality including:
 - **CPT index**: rebase index token, settlement LP token, round-trip identity
 - **Quotes**: LP token pricing and reserve queries
 - **Analytics**: impermanent loss calculations
-- **V3**: mint, swap, LP quote, settlement, and rebase with tick ranges
+- **V3**: mint, swap, LP quote, settlement, and rebase with tick ranges; quotes and withdrawals that cross ticks
 
 ### Requirements
 

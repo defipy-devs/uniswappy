@@ -225,7 +225,11 @@ class LPQuote():
         
         """ get_amount_from_lp
 
-            Get amount of opposing token, given an amount priced in liquidity
+            Get amount of opposing token (or of tkn, when quote_opposing is False), 
+            given an amount priced in liquidity. This is what the position pays out 
+            in that one token: both tokens are withdrawn and the other one is 
+            swapped, so the pool's fee and price impact are always included, once, 
+            whatever include_fee is
                 
             Parameters
             -----------------
@@ -243,12 +247,10 @@ class LPQuote():
         """           
         
         if(amount_lp_in > 0):
-            itkn_amt = RebaseIndexToken().apply(lp, tkn, amount_lp_in, lwr_tick, upr_tick)
-            if(self.quote_opposing and self.include_fee and lp.version == UniswapExchangeData.VERSION_V2):
-                # The V2 fee quote takes and returns human units, while
-                # itkn_amt is in machine units
-                return self.get_amount(lp, tkn, lp.convert_to_human(itkn_amt))
-            amt_out = self.get_amount(lp, tkn, itkn_amt, lwr_tick, upr_tick) if self.quote_opposing else itkn_amt
+            # Rebase already withdraws both tokens and swaps one for the other,
+            # fee and price impact included, so it is asked for the token wanted
+            tkn_out = self.get_opposing_token(lp, tkn) if self.quote_opposing else tkn
+            amt_out = RebaseIndexToken().apply(lp, tkn_out, amount_lp_in, lwr_tick, upr_tick)
         else:
             amt_out = 0
             

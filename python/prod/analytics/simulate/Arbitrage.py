@@ -29,6 +29,8 @@ class Arbitrage():
     
     THRES = 0.2
     FRAC = 0.1
+    MAX_STEPS = 100000    # swaps of the usual size, before they start to grow
+    GROW_STEPS = 1000     # swaps between one doubling and the next
     
     def __init__(self, lp, mstate, tDel = None):   
         self.lp = lp
@@ -55,12 +57,14 @@ class Arbitrage():
         p_x = LPQuote().get_price(self.lp, x_tkn, lwr_tick, upr_tick)
         num_states = len(self.mstate.states)
         held_y_amt = self.mstate.get_current_state('dHeld') 
+        steps = 0
         
         # arbitrage LP1
         if(p_x != None and p_x > price_benchmark):
             while(p_x > price_benchmark):
                 lwr_tick, upr_tick = self.gen_ticks(x_tkn)
-                amt = self.gen_random_amt() if amt_in == None else self.FRAC*amt_in
+                amt = self.gen_step(amt_in, steps)
+                steps += 1
                 amt_x_sell += amt
                 amt_y_buy += Swap().apply(self.lp, x_tkn, user_nm, amt)
                 p_x = LPQuote().get_price(self.lp, x_tkn, lwr_tick, upr_tick)
@@ -69,7 +73,8 @@ class Arbitrage():
         elif(p_x != None and p_x <= price_benchmark and num_states > 3):
             while(p_x <= price_benchmark):  
                 lwr_tick, upr_tick = self.gen_ticks(x_tkn)
-                amt = self.gen_random_amt() if amt_in == None else self.FRAC*amt_in
+                amt = self.gen_step(amt_in, steps)
+                steps += 1
                 q_amt = LPQuote().get_amount(self.lp, x_tkn, amt, lwr_tick, upr_tick)
                 #q_held_x_amt = LPQuote().get_amount(self.lp, x_tkn, held_x_amt, lwr_tick, upr_tick)
                 if(q_amt+amt_y_sell > self.threshold*held_y_amt): 
@@ -107,6 +112,17 @@ class Arbitrage():
         
     def gen_random_amt(self):            
         return self.FRAC*self.tDel.delta()        
+
+    def gen_step(self, amt_in, steps):
+
+        # A tiny amt_in can need millions of swaps to reach the price. After MAX_STEPS of
+        # them the size doubles every GROW_STEPS, so that each swap stays small next to
+        # what has been swapped already
+
+        amt = self.gen_random_amt() if amt_in == None else self.FRAC*amt_in
+        if(steps < self.MAX_STEPS):
+            return amt
+        return amt*2**((steps - self.MAX_STEPS)//self.GROW_STEPS + 1)
                    
     def update_state(self, token):
         net_amt = self.net_amount(token)

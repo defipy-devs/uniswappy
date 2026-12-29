@@ -97,6 +97,10 @@ class RebaseIndexToken():
                 
         L = lp.get_active_liquidity()
         L_diff = (L - dL) 
+        if(L_diff <= 0):
+            raise ValueError(
+                'RebaseIndexToken: withdrawing {} of the {} liquidity in range leaves '
+                'nothing to swap against; use a smaller amount'.format(dL, L))
         fee = UniV3Helper().fee_multiplier(lp)
         if(token_in.token_name == lp.token0):
             sqrtp_pa = TickMath.getSqrtRatioAtTick(lwr_tick)/2**96

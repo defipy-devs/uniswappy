@@ -279,7 +279,7 @@ class LPQuote():
             Returns
             -----------------
             amt_out: float
-                Amount of liquidity 
+                Amount of liquidity. Raises a ValueError when no amount pays out amount_in
         """         
         
         if(amount_in > 0):

@@ -151,8 +151,27 @@ class WithdrawSwap(Process):
             if(self._withdraw_excess(top, *args) >= 0):
                 return optimize.brentq(self._withdraw_excess, 0, top, args=args, xtol=held*1e-15)
 
+            most = self._withdraw_excess(top, *args) + amount_out
+            if(most > 0 and self._runs_out(top, *args)):
+                # The pool has no more than this, and this is the least liquidity that gets it
+                args = (lp, token_out, most*(1 - 1e-12), lwr_tick, upr_tick, max_liq)
+                return optimize.brentq(self._withdraw_excess, 0, top, args=args, xtol=held*1e-15)
+
         # More than the position can pay out
         return SettlementLPToken().apply(lp, token_out, amount_out, lwr_tick, upr_tick)
+
+    def _runs_out(self, liq, lp, token_out, amount_out, lwr_tick, upr_tick, max_liq):
+
+        # Whether the swap takes all there is, so that selling twice as much gets nothing more
+
+        unit0, unit1 = UniV3Helper().calc_unit_amounts(lp, lwr_tick, upr_tick)
+        amount_swap = liq*(unit1 if token_out.token_name == lp.token0 else unit0)
+        if(amount_swap == 0):
+            return False
+        trading_token = self.get_trading_token(lp, token_out)
+        once, twice = (UniV3Helper().quote_after_burn(
+            lp, trading_token, n*amount_swap, lwr_tick, upr_tick, liq, max_liq) for n in (1, 2))
+        return once == twice
 
     def _withdraw_excess(self, liq, lp, token_out, amount_out, lwr_tick, upr_tick, max_liq):
 

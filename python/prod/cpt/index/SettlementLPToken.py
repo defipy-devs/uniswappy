@@ -17,12 +17,14 @@
 # limitations under the License
 
 import math
+from scipy import optimize
 from decimal import Decimal, getcontext
 getcontext().prec = 50
 from ...utils.data import UniswapExchangeData
 from ...utils.tools.v3 import TickMath
 from ...utils.tools.v3 import UniV3Helper
 from ...utils.tools.v3 import FullMath
+from .RebaseIndexToken import RebaseIndexToken
 
 class SettlementLPToken():
     
@@ -117,7 +119,14 @@ class SettlementLPToken():
         c = -Decimal(1000) * L * itkn_amt * (sqrtp_cur**2)
 
         discriminant = b * b - 4 * a * c
-        return float((-b + discriminant.sqrt()) / (2 * a))
+        if(discriminant >= 0):
+            dL = (-b + discriminant.sqrt()) / (2 * a)
+            if(dL < L):
+                sqrtp_next = sqrtp_cur + fee * dPy * dL / (Decimal(1000) * (L - dL))
+                if(not UniV3Helper().passes_tick(lp, self._get_opposing(lp, token_in), sqrtp_next, lwr_tick, upr_tick)):
+                    return float(dL)
+
+        return self._calc_univ3_across_ticks(lp, token_in, float(itkn_amt), lwr_tick, upr_tick)
 
     def _calc_univ3_out_of_range(self, lp, token_in, itkn_amt, lwr_tick, upr_tick):
 
@@ -133,12 +142,53 @@ class SettlementLPToken():
         L = lp.get_active_liquidity()
         sqrtp_cur = lp.slot0.sqrtPriceX96/2**96
         sqrtp_cur = sqrtp_cur if in_is_tkn0 else 1/sqrtp_cur
-        if(L == 0 or itkn_amt >= L/sqrtp_cur):
+        if(itkn_amt < L/sqrtp_cur):
+            sqrtp_next = 1/(1/sqrtp_cur - itkn_amt/L)
+            if(not UniV3Helper().passes_tick(lp, self._get_opposing(lp, token_in), sqrtp_next, lwr_tick, upr_tick)):
+                return L*(sqrtp_next - sqrtp_cur)*1000/UniV3Helper().fee_multiplier(lp)/unit_out
+
+        return self._calc_univ3_across_ticks(lp, token_in, itkn_amt, lwr_tick, upr_tick)
+
+    def _calc_univ3_across_ticks(self, lp, token_in, itkn_amt, lwr_tick, upr_tick):
+
+        # The swap goes past a tick, where the liquidity changes, so there is no formula to
+        # solve. This searches for the least liquidity that pays out the amount
+
+        payout = lambda dL: RebaseIndexToken().apply(lp, token_in, dL, lwr_tick, upr_tick)
+
+        if(UniV3Helper().is_in_range(lp, lwr_tick, upr_tick)):
+            held = self._get_range_liquidity(lp, lwr_tick, upr_tick)
+            top = lp.get_active_liquidity()*(1 - 1e-12)
+            top = min(top, held) if held > 0 else top
+            if(payout(top) < itkn_amt):
+                # Withdrawing more can pay out less, as it leaves less to swap against. There
+                # is one peak, since the payout is concave in the liquidity withdrawn
+                top = optimize.minimize_scalar(
+                    lambda dL: -payout(dL), bounds=(0, top), method='bounded',
+                    options={'xatol': top*1e-12}).x
+        else:
+            # The pool keeps its liquidity, so withdrawing more never pays out less
+            top = itkn_amt/payout(1) if payout(1) > 0 else 1
+            while(payout(top) < itkn_amt and payout(2*top) > payout(top)):
+                top = 2*top
+
+        most = payout(top)
+        if(itkn_amt > most*(1 + 1e-12)):
             raise ValueError(
-                'SettlementLPToken: not enough liquidity in range to swap for {} {}'.format(
-                    itkn_amt, token_in.token_name))
-        sqrtp_next = 1/(1/sqrtp_cur - itkn_amt/L)
-        return L*(sqrtp_next - sqrtp_cur)*1000/UniV3Helper().fee_multiplier(lp)/unit_out
+                'SettlementLPToken: not enough liquidity to pay out {} {}, the most this range '
+                'can pay is {}'.format(itkn_amt, token_in.token_name, most))
+        itkn_amt = min(itkn_amt, most*(1 - 1e-12))
+        return optimize.brentq(lambda dL: payout(dL) - itkn_amt, 0, top, xtol=top*1e-15)
+
+    def _get_range_liquidity(self, lp, lwr_tick, upr_tick):
+        return lp.convert_to_human(sum(
+            position.liquidity for owner in lp.positions_for_owner
+            for (lwr, upr, position) in lp.get_positions_for_owner(owner)
+            if lwr == lwr_tick and upr == upr_tick))
+
+    def _get_opposing(self, lp, token_in):
+        tokens = lp.factory.token_from_exchange[lp.name]
+        return tokens[lp.token1] if token_in.token_name == lp.token0 else tokens[lp.token0]
 
     def get_reserves(self, lp, token_in):
         tokens = lp.factory.token_from_exchange[lp.name]

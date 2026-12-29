@@ -95,6 +95,38 @@ class UniV3Helper():
         burned = {lwr_tick: liq, upr_tick: -liq}
         return self._walk_ticks(lp, token_in, amt_tkn, burned)[0]
 
+    def passes_tick(self, lp, token_in, sqrtp_next, lwr_tick, upr_tick):
+
+        """ passes_tick
+
+            Whether a swap goes past the next tick of the pool, or past the end of the range
+            it starts in. From there on it trades against different liquidity, or has none left.
+
+            Parameters
+            -----------------
+            lp : UniswapV3Exchange
+                Uniswap V3 LP
+            token_in : ERC20
+                Token being swapped in
+            sqrtp_next : float
+                Square root of the price after the swap if the liquidity didn't change, in
+                token_in per opposing token
+            lwr_tick, upr_tick : int
+                Ticks of the range
+
+            Returns
+            -----------------
+            passes : boolean
+                True if the liquidity changes before the swap is done
+        """
+
+        zero_for_one = token_in.token_name == lp.token0
+        tick_next, _ = lp.nextTick(lp.slot0.tick, zero_for_one)
+        if(self.is_in_range(lp, lwr_tick, upr_tick)):
+            tick_next = max(tick_next, lwr_tick) if zero_for_one else min(tick_next, upr_tick)
+        sqrtp_tick = TickMath.getSqrtRatioAtTick(tick_next)/Q96
+        return sqrtp_next > (1/sqrtp_tick if zero_for_one else sqrtp_tick)
+
     def _walk_ticks(self, lp, token_in, amt_tkn, burned = {}):
 
         # burned holds the liquidity to take off the net liquidity of each tick
@@ -111,17 +143,22 @@ class UniV3Helper():
 
         while(remaining != 0 and sqrtp != limit):
             tick_next, initialized = lp.nextTick(tick, zero_for_one)
+            for end in burned:
+                # The burned range ends here, even if the pool has no such tick
+                if(tick_next < end <= tick if zero_for_one else tick < end < tick_next):
+                    tick_next, initialized = end, True
             sqrtp_tick = TickMath.getSqrtRatioAtTick(tick_next)
             target = max(sqrtp_tick, limit) if zero_for_one else min(sqrtp_tick, limit)
 
             sqrtp, step_in, step_out, step_fee = SwapMath.computeSwapStep(
-                sqrtp, target, liquidity, remaining, lp.fee)
+                sqrtp, target, max(liquidity, 0), remaining, lp.fee)
             remaining -= step_in + step_fee
             amt_out += step_out
 
             if(sqrtp == sqrtp_tick):
                 if(initialized):
-                    net = lp.ticks[tick_next].liquidityNet - burned.get(tick_next, 0)
+                    net = lp.ticks[tick_next].liquidityNet if tick_next in lp.ticks else 0
+                    net -= burned.get(tick_next, 0)
                     liquidity += -net if zero_for_one else net
                 tick = tick_next - 1 if zero_for_one else tick_next
 

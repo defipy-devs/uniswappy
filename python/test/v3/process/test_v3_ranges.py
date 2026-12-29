@@ -105,6 +105,14 @@ def reserves(lp, eth, dai):
     return lp.get_reserve(eth), lp.get_reserve(dai)
 
 
+def payout(lp, rng, k, dL):
+    """What burning dL and swapping for token k comes to in the reference pool."""
+    ref = reference(lp)
+    unit = unit_amounts(ref.s, rng)
+    ref.positions[rng] -= dL
+    return dL*unit[k] + ref.swap(k == 1, dL*unit[1 - k])
+
+
 class RangeCase(unittest.TestCase):
 
     def close(self, value, expected, msg = None, rel = 1e-9):
@@ -301,6 +309,110 @@ class TestWithdrawSwap(RangeCase):
         out = WithdrawSwap().apply(lp, dai, USER, 100, *NEAR_LOWER)
         self.assertLess(out, 100)
         self.close(out, before - lp.get_reserve(dai))
+
+    def test_burns_no_more_than_needed_when_liquidity_runs_out(self):
+        for rng in (WIDE, NARROW, NEAR_LOWER, NEAR_UPPER):
+            for k in (0, 1):
+                for times in (1.001, 1.5, 5, 100):
+                    lp, eth, dai = setup_pool(rng)
+                    held, L = reserves(lp, eth, dai)[k], liquidity(lp, USER, rng)
+                    out = WithdrawSwap().apply(lp, (eth, dai)[k], USER, times*held, *rng)
+                    self.close(out, held, (rng, k, times), 1e-8)
+
+                    # Burning a little less gets less
+                    dL = L - liquidity(lp, USER, rng)
+                    lp, _, _ = setup_pool(rng)
+                    self.close(payout(lp, rng, k, dL), held, (rng, k, times), 1e-8)
+                    self.assertLess(payout(lp, rng, k, 0.999*dL), held*(1 - 1e-6), (rng, k, times))
+
+    def test_position_that_is_too_small(self):
+        # The pool has the tokens, but the position isn't worth that much
+        for rng in (WIDE, NARROW):
+            for k, amt in ((0, 100), (1, 1000)):
+                lp, eth, dai = setup_pool(WIDE)
+                lp.mint(OTHER, *rng, 200)
+                before = (reserves(lp, eth, dai), lp.liquidity, liquidity(lp, OTHER, rng))
+                with self.assertRaisesRegex(ValueError, 'liquidity'):
+                    WithdrawSwap().apply(lp, (eth, dai)[k], OTHER, amt, *rng)
+                self.assertEqual(before, (reserves(lp, eth, dai), lp.liquidity, liquidity(lp, OTHER, rng)))
+
+    def test_nothing_left_to_swap_for(self):
+        # A large sale took all the DAI, and left the only position in ETH
+        lp, eth, dai = setup_pool(NARROW)
+        Swap().apply(lp, eth, USER, 100000)
+        L = liquidity(lp, USER, NARROW)
+        with self.assertRaises(ValueError):
+            WithdrawSwap().apply(lp, dai, USER, 10, *NARROW)
+        self.assertEqual(liquidity(lp, USER, NARROW), L)
+
+
+class TestLargeWithdrawals(RangeCase):
+
+    """Quotes for a large part of the liquidity, where the swap goes past ticks."""
+
+    SHARES = (0.01, 0.3, 0.5, 0.52, 0.6, 0.75, 0.9, 0.99, 0.999999)
+
+    def cases(self):
+        for rng in IN_RANGE:
+            for extra in (None, WIDE, NARROW, ABOVE, BELOW):
+                lp, eth, dai = setup_pool(rng)
+                if extra is not None:
+                    lp.mint(OTHER, *extra, 5000)
+                for k, tkn in enumerate((eth, dai)):
+                    yield lp, rng, k, tkn, (rng, extra, k)
+
+    def test_quote_is_what_the_pool_pays(self):
+        for lp, rng, k, tkn, case in self.cases():
+            for share in self.SHARES:
+                dL = share*liquidity(lp, USER, rng)
+                quote = LPQuote(False).get_amount_from_lp(lp, tkn, dL, *rng)
+                self.close(quote, payout(lp, rng, k, dL), (case, share), 1e-8)
+                self.assertLessEqual(quote, lp.get_reserve(tkn)*(1 + 1e-9), (case, share))
+
+    def test_quote_is_what_withdrawing_and_swapping_pays(self):
+        for share in (0.3, 0.6, 0.9):
+            for lp, rng, k, tkn, case in self.cases():
+                if k == 1:
+                    continue        # the first withdrawal changed this pool
+                dL = share*liquidity(lp, USER, rng)
+                quote = LPQuote(False).get_amount_from_lp(lp, tkn, dL, *rng)
+                dai = lp.factory.token_from_exchange[lp.name][lp.token1]
+                *_, x, y = lp.burn(USER, *rng, dL)
+                self.close(quote, x + Swap().apply(lp, dai, USER, y), (case, share), 1e-8)
+
+    def test_liquidity_and_token_quotes_are_inverse(self):
+        for lp, rng, k, tkn, case in self.cases():
+            for share in self.SHARES:
+                dL = share*liquidity(lp, USER, rng)
+                amount = LPQuote(False).get_amount_from_lp(lp, tkn, dL, *rng)
+                found = LPQuote(False).get_lp_from_amount(lp, tkn, amount, *rng)
+                self.close(payout(lp, rng, k, found), amount, (case, share), 1e-8)
+                self.assertLessEqual(found, dL*(1 + 1e-6), (case, share))
+
+    def test_more_than_the_pool_holds(self):
+        # No liquidity pays this much, or it would take more than there is in the range
+        for lp, rng, k, tkn, case in self.cases():
+            held = liquidity(lp, USER, rng) + liquidity(lp, OTHER, rng)
+            for times in (1.001, 1.5, 10):
+                try:
+                    found = LPQuote(False).get_lp_from_amount(lp, tkn, times*lp.get_reserve(tkn), *rng)
+                    self.assertGreater(found, held, (case, times))
+                except ValueError as error:
+                    self.assertIn('not enough liquidity', str(error), (case, times))
+
+    def test_position_the_price_is_outside(self):
+        # The position is all in one token, and is swapped past the end of the other one
+        for rng, k in ((ABOVE, 1), (BELOW, 0)):
+            lp, *tkns = setup_pool(NARROW, rng)
+            lp.mint(USER, *WIDE, 1000)
+            tkn, held = tkns[k], liquidity(lp, OTHER, rng)
+            for share in self.SHARES:
+                quote = LPQuote(False).get_amount_from_lp(lp, tkn, share*held, *rng)
+                self.close(quote, payout(lp, rng, k, share*held), (rng, share), 1e-8)
+                found = LPQuote(False).get_lp_from_amount(lp, tkn, quote, *rng)
+                self.close(payout(lp, rng, k, found), quote, (rng, share), 1e-8)
+            with self.assertRaisesRegex(ValueError, 'not enough liquidity'):
+                LPQuote(False).get_lp_from_amount(lp, tkn, 1.001*lp.get_reserve(tkn), *rng)
 
 
 class TestActiveLiquidity(RangeCase):

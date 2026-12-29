@@ -122,6 +122,16 @@ class TestV3ImpermanentLoss(unittest.TestCase):
                 self.assertAlmostEqual(il.calc_iloss_range(alpha),
                                        reference_il(100, 100*alpha, *ticks), places = 8)
 
+    def test_position_is_not_worth_more_than_the_pool_holds(self):
+        lp, *tkns = setup_v3_lp(*CENTRED)
+        for share in (0.4, 0.6, 0.9, 0.99):
+            il = UniswapImpLoss(lp, share*lp.get_active_liquidity(), *CENTRED)
+            for tkn in tkns:
+                value, held = il.current_position_value(tkn, *CENTRED), lp.get_reserve(tkn)
+                self.assertLessEqual(value, held*(1 + 1e-9), (share, tkn.token_name))
+                if(share >= 0.6):
+                    self.assertAlmostEqual(value/held, 1, places = 9)
+
     def test_non_positive_alpha_raises(self):
         with self.assertRaises(ValueError):
             self.helper(*CENTRED).calc_iloss_range(0)

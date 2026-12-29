@@ -135,12 +135,13 @@ class WithdrawSwap(Process):
             and trades against what is left after the burn.
         """ 
 
-        held = sum(lp.convert_to_human(position.liquidity) 
-                   for (lwr, upr, position) in lp.get_positions_for_owner(user_nm)
-                   if lwr == lwr_tick and upr == upr_tick)
+        max_liq = sum(position.liquidity 
+                      for (lwr, upr, position) in lp.get_positions_for_owner(user_nm)
+                      if lwr == lwr_tick and upr == upr_tick)
+        held = lp.convert_to_human(max_liq)
 
         if(held > 0):
-            args = (lp, token_out, amount_out, lwr_tick, upr_tick)
+            args = (lp, token_out, amount_out, lwr_tick, upr_tick, max_liq)
             top = held
             if(self._withdraw_excess(top, *args) < 0):
                 # Burning more can pay out less, as it leaves less to swap against. There is one 
@@ -153,7 +154,7 @@ class WithdrawSwap(Process):
         # More than the position can pay out
         return SettlementLPToken().apply(lp, token_out, amount_out, lwr_tick, upr_tick)
 
-    def _withdraw_excess(self, liq, lp, token_out, amount_out, lwr_tick, upr_tick):
+    def _withdraw_excess(self, liq, lp, token_out, amount_out, lwr_tick, upr_tick, max_liq):
 
         # Positive when burning liq pays out too much, and negative when it pays too little
 
@@ -165,7 +166,7 @@ class WithdrawSwap(Process):
         if(liq*unit_swap > 0):
             trading_token = self.get_trading_token(lp, token_out)
             swapped = UniV3Helper().quote_after_burn(
-                lp, trading_token, liq*unit_swap, lwr_tick, upr_tick, liq)
+                lp, trading_token, liq*unit_swap, lwr_tick, upr_tick, liq, max_liq)
 
         return liq*unit_out + swapped - amount_out
 

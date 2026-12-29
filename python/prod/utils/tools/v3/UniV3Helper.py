@@ -61,7 +61,7 @@ class UniV3Helper():
 
         return self._walk_ticks(lp, token_in, amt_tkn)
 
-    def quote_after_burn(self, lp, token_in, amt_tkn, lwr_tick, upr_tick, liq):
+    def quote_after_burn(self, lp, token_in, amt_tkn, lwr_tick, upr_tick, liq, max_liq = None):
 
         """ quote_after_burn
 
@@ -80,6 +80,9 @@ class UniV3Helper():
                 Ticks of the position 
             liq : float
                 Liquidity burned from it
+            max_liq : int
+                Liquidity the position holds, in machine units. As a float, all of it can 
+                convert back to slightly more than this
 
             Returns
             -----------------
@@ -88,6 +91,7 @@ class UniV3Helper():
         """          
 
         liq = lp.convert_to_machine(liq)
+        liq = liq if max_liq is None else min(liq, max_liq)
         burned = {lwr_tick: liq, upr_tick: -liq}
         return self._walk_ticks(lp, token_in, amt_tkn, burned)[0]
 

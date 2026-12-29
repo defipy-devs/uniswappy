@@ -266,6 +266,23 @@ class TestWithdrawSwap(RangeCase):
                 ref.positions[WIDE] -= dL
                 self.close(dL*unit[k] + ref.swap(k == 1, dL*unit[1 - k]), amt, (extra, k), 1e-8)
 
+    def test_after_a_second_deposit(self):
+        # As a float, all of the position's liquidity can convert back to more than it holds,
+        # which took the pool's liquidity below zero for some of these amounts
+        for rng in IN_RANGE:
+            for k in (0, 1):
+                for added in range(1, 13):
+                    lp, eth, dai = setup_pool(rng)
+                    AddLiquidity().apply(lp, eth, USER, added, *rng)
+                    ref, L = reference(lp), liquidity(lp, USER, rng)
+                    out = WithdrawSwap().apply(lp, (eth, dai)[k], USER, 1, *rng)
+                    self.close(out, 1, (rng, k, added), 1e-8)
+
+                    dL = L - liquidity(lp, USER, rng)
+                    unit = unit_amounts(ref.s, rng)
+                    ref.positions[rng] -= dL
+                    self.close(dL*unit[k] + ref.swap(k == 1, dL*unit[1 - k]), 1, (rng, k, added), 1e-7)
+
     def test_position_the_price_is_outside(self):
         for rng, k in ((ABOVE, 0), (BELOW, 1)):
             for want in (0, 1):

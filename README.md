@@ -128,6 +128,9 @@ positions over a tick range. See the tutorials for [V2](https://www.defipy.org/t
 * **Simulation**: Generate price paths with `BrownianModel` and random trades with `TokenDeltaModel`, and keep
 the pool at the market price with `CorrectReserves`. See the [V2 simulation](https://www.defipy.org/tutorials/uniswapv2/uniswap-simulation/)
 and the [V3 order book](https://www.defipy.org/tutorials/uniswapv3/order-book/)
+* **Rebalancing solvers**: `SolveDeltasRobust` gives the change in reserves that brings a pool to a target price, and
+is what `CorrectReserves` and `SimpleLPSimulation` run on. `SolveDeltas` is the original solver, which can get the
+direction of the trade wrong at some prices; it takes the same arguments and is kept for reference
 * **Liquidity trees**: Index the LP tokens of one pool and pair them in a second pool, so that one deposit can earn
 fees in both. See [Liquidity Trees](https://www.defipy.org/liquidity-trees/)
 * **Integer precision**: Pools can run on 18-decimal integer amounts instead of floats, for checking results against

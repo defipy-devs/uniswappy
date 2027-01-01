@@ -29,6 +29,21 @@ class TestCorrectReserves(unittest.TestCase):
                 CorrectReserves(lp, x0 = 1).apply(price, *rng)
                 self.assertAlmostEqual(lp.get_price(eth), price, delta = 0.01, msg = str(rng))
 
+    def test_moves_the_price_from_low_and_high_prices(self):
+        # V3 keeps swap fees apart from the liquidity, hence the wider tolerance
+        rng = RANGES[0]
+        for start in (0.1, 5, 100, 2000, 60000):
+            for factor in (1, 1.01, 0.99, 1.5, 0.5):
+                with self.subTest(start = start, factor = factor):
+                    eth, dai = ERC20("ETH", "0x09"), ERC20("DAI", "0x111")
+                    lp = UniswapFactory("ETH pool factory", "0x2").deploy(UniswapExchangeData(
+                        tkn0 = eth, tkn1 = dai, symbol = "LP", address = "0x011",
+                        version = 'V3', tick_spacing = 60, fee = 3000))
+                    Join().apply(lp, 'user0', 1000, 1000*start, *rng)
+                    target = lp.get_price(eth)*factor
+                    CorrectReserves(lp, x0 = start).apply(target, *rng)
+                    self.assertAlmostEqual(lp.get_price(eth)/target, 1, delta = 0.001)
+
     def test_price_beyond_the_liquidity(self):
         lp, eth = setup_pool(RANGES[3])
         with self.assertRaisesRegex(ValueError, "outside the pool's liquidity"):

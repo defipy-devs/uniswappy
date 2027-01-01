@@ -51,8 +51,11 @@ Then kill that process (pid is the output of the previous command)
 * **[Chain0x.py](https://github.com/defipy-devs/uniswappy/blob/ethdenver/python/prod/utils/data/Chain0x.py)**
     * Data class for handling all application data (eg, token contract addresses)
 * **[CorrectReserves.py](https://github.com/defipy-devs/uniswappy/blob/ethdenver/python/prod/simulate/CorrectReserves.py)**
-    * Applies SolveDeltas class to correct x/y reserve amounts so that price reflects desired input price (see Rebalancing Pool in Technical References section below); 
+    * Applies SolveDeltasRobust class to correct x/y reserve amounts so that price reflects desired input price (see Rebalancing Pool in Technical References section below); 
       in the case for the BUIDL week event, it would be the most recent market price returned from the 0x API 
+* **[SolveDeltasRobust.py](https://github.com/defipy-devs/uniswappy/blob/main/python/prod/analytics/simulate/SolveDeltasRobust.py)**
+    * Solves for the change in x/y reserves that brings the pool to the market price; replaces 
+      [SolveDeltas.py](https://github.com/defipy-devs/uniswappy/blob/main/python/prod/analytics/simulate/SolveDeltas.py), which could return the wrong sign at some prices 
 * **[bokeh_server.py](https://github.com/defipy-devs/uniswappy/blob/ethdenver/python/application/bokeh_server.py)**
     * Front-end Bokeh server to render simulator to end user
 		

@@ -18,7 +18,7 @@
 
 from ...utils.data import UniswapExchangeData
 from ...cpt.factory import UniswapFactory
-from ...analytics.simulate import SolveDeltas
+from ...analytics.simulate import SolveDeltasRobust
 from ...process.deposit import SwapDeposit
 from ...process.swap import WithdrawSwap
 
@@ -49,7 +49,7 @@ class SimpleLPSimulation:
         self.lp.add_liquidity(USER_NM, self.tkn_x_amt, self.tkn_y_amt, self.tkn_x_amt, self.tkn_y_amt)
 
     def run(self, p_trial_arr):
-        sDel = SolveDeltas(self.lp)
+        sDel = SolveDeltasRobust(self.lp)
         tkn_x = self.lp.factory.token_from_exchange[self.lp.name][self.lp.token0]
         tkn_y = self.lp.factory.token_from_exchange[self.lp.name][self.lp.token1]
         tkn_price_arr = []
@@ -59,10 +59,10 @@ class SimpleLPSimulation:
         for p in p_trial_arr[1:]: 
             
             swap_dx, swap_dy = sDel.calc(p)   
-            if(swap_dx >= 0):
+            if(swap_dx > 0):
                 expected_amount_dep = SwapDeposit().apply(self.lp, tkn_x, USER_NM, abs(swap_dx))
                 expected_amount_out = WithdrawSwap().apply(self.lp, tkn_y, USER_NM, abs(swap_dy))
-            elif(swap_dy >= 0):
+            elif(swap_dy > 0):
                 expected_amount_dep = SwapDeposit().apply(self.lp, tkn_y, USER_NM, abs(swap_dy))
                 expected_amount_out = WithdrawSwap().apply(self.lp, tkn_x, USER_NM, abs(swap_dx)) 
               

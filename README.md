@@ -133,7 +133,7 @@ is what `CorrectReserves` and `SimpleLPSimulation` run on. `SolveDeltas` is the 
 direction of the trade wrong at some prices; it takes the same arguments and is kept for reference. See
 [Pool Balancing Math](https://www.defipy.org/math/pool-balancing-math/) for how both work
 * **Liquidity trees**: Index the LP tokens of one pool and pair them in a second pool, so that one deposit can earn
-fees in both. Ian Moore introduced them at ETHDenver 2024 ([watch the talk](https://www.youtube.com/watch?v=irUM-aB9UFk)), and they
+fees in both. Introduced at ETHDenver 2024 ([watch the talk](https://www.youtube.com/watch?v=irUM-aB9UFk)), they
 take on the same question that a 2026 [Dune study](https://dune.com/research?piece=capital-efficiency-in-concentrated-liquidity)
 raises: how to put idle liquidity to work. See [Liquidity Trees](https://www.defipy.org/liquidity-trees/)
 * **Integer precision**: Pools can run on 18-decimal integer amounts instead of floats, for checking results against

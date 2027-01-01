@@ -2,8 +2,6 @@
 This package contains python re-factors of both original Uniswap [V2](https://github.com/Uniswap/v2-core/blob/master/contracts/UniswapV2Pair.sol) and [V3](https://github.com/Uniswap/v3-core/blob/main/contracts/UniswapV3Pool.sol)
 pairing codes, and can be utilized for the purpose of analysing and modelling its behavior for DeFi. 
 
-🔗 SPDX-Anchor: [anchorregistry.ai/AR-2026-M86pm5A](https://anchorregistry.ai/AR-2026-M86pm5A)
-
 ## 📝 Disclaimer
 
 **UniswapPy** is an **unofficial**, independent Python library for analytics, simulation, and modeling of the Uniswap protocol. It is not affiliated with, endorsed by, or associated with Uniswap Labs.
@@ -110,24 +108,34 @@ Gross Liquidity: 10000.0 <br/><br/>
 
 
 ## Special Features
- * **Abstracted Actions**: Obfuscation is removed from standard Uniswap 
-action events to help streamline analysis and lower line count; see 
-article [How to Handle Uniswap Withdrawals like an 
-OG](https://medium.com/coinmonks/handle-uniswap-withdrawals-like-an-og-389fe74be18c), 
-and [Setup your Uniswap Deposits like a 
-Baller](https://medium.com/coinmonks/setup-your-uniswap-deposits-like-a-baller-b99340ea302f)
- * **Indexing**: Can calculate settlment LP token amounts given token 
-amounts and vice versa; see article [The Uniswap Indexing 
-Problem](https://medium.com/datadriveninvestor/the-uniswap-indexing-problem-8078b8b110fc)
- * **Simulation**: Can simulate trading using Geometric Brownian Motion 
-(GBM) process, or feed in actual raw price data to analyze behavior; see 
-article [How to Simulate a Liquidity Pool for Decentralized 
-Finance](https://medium.com/@icmoore/simulating-a-liquidity-pool-for-decentralized-finance-6f357ec8564b)
- * **Randomized Events**: Token amount and time delta models to simulate 
-possible trading behavior
- * **Analytical Tools**: Basic yeild calculators and risk tools to assist 
-in analyzing outcomes; see 
-article [How to Simulate a Uniswap V3 Order Book in Python](https://medium.com/datadriveninvestor/how-to-simulate-a-uniswap-v3-order-book-in-python-149480d12305)
+
+UniswapPy is the Uniswap engine behind [DeFiPy](https://www.defipy.org/). Each feature below links to its page in the docs.
+
+* **One interface for V2 and V3**: `Join`, `Swap`, `AddLiquidity` and `RemoveLiquidity` take the same
+calls on both versions; V3 only adds the tick range of the position. See the tutorials for
+[V2](https://www.defipy.org/tutorials/uniswapv2/uniswap-v2/) and [V3](https://www.defipy.org/tutorials/uniswapv3/uniswap-v3/)
+* **Concentrated liquidity**: V3 pools have a fee tier and hold positions over any tick range, and swaps
+cross ticks as they do on-chain. See the [Uniswap V3 API](https://www.defipy.org/api/protocol/uniswap-v3/)
+* **Single-token deposits and withdrawals**: `SwapDeposit` enters a pool with just one of its tokens, and
+`WithdrawSwap` leaves it with just one; both work out the swap for you. See
+[SwapDeposit](https://www.defipy.org/api/primitive/core/swap-deposit/) and [WithdrawSwap](https://www.defipy.org/api/primitive/core/withdraw-swap/)
+* **LP token pricing**: `LPQuote` tells you what an amount of LP tokens is worth in a single token, and
+how many LP tokens a given amount is worth. See [LPQuote](https://www.defipy.org/api/primitive/core/lp-quote/) and
+the [Indexing Problem](https://www.defipy.org/tutorials/uniswapv2/indexing-problem/) behind it
+* **Impermanent loss**: `UniswapImpLoss` measures a position against simply holding its tokens, including V3
+positions over a tick range. See the tutorials for [V2](https://www.defipy.org/tutorials/uniswapv2/imp-loss-v2/) and
+[V3](https://www.defipy.org/tutorials/uniswapv3/imp-loss-v3/)
+* **Simulation**: Generate price paths with `BrownianModel` and random trades with `TokenDeltaModel`, and keep
+the pool at the market price with `CorrectReserves`. See the [V2 simulation](https://www.defipy.org/tutorials/uniswapv2/uniswap-simulation/)
+and the [V3 order book](https://www.defipy.org/tutorials/uniswapv3/order-book/)
+* **Liquidity trees**: Index the LP tokens of one pool and pair them in a second pool, so that one deposit can earn
+fees in both. See [Liquidity Trees](https://www.defipy.org/liquidity-trees/)
+* **Integer precision**: Pools can run on 18-decimal integer amounts instead of floats, for checking results against
+Solidity. See the tests for [V2](https://www.defipy.org/tutorials/uniswapv2/machine-precision/) and
+[V3](https://www.defipy.org/tutorials/uniswapv3/machine-precision/)
+
+The math is derived step by step on the [Uniswap V2](https://www.defipy.org/math/univ2-math/) and
+[Uniswap V3](https://www.defipy.org/math/univ3-math/) pages.
 
 If you find this package helpful, please leave a ⭐!
 

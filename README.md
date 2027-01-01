@@ -109,23 +109,6 @@ Real Reserves: ETH = 990.1284196560293, TKN = 101000.0 <br/>
 Gross Liquidity: 10000.0 <br/><br/> 
 
 
-## 0x Quant Terminal
-
-This application utilizes the 0x API to produce a mock Uniswap pool which allows end-users to stress test
-the limitations of a Uniswap pool setup using live price feeds from [0x API](https://0x.org); for backend setup, see 
-[notebook](https://github.com/defipy-devs/uniswappy/blob/main/notebooks/tutorials/quant_terminal.ipynb) 
-
-Click [dashboard.defipy.org](https://dashboard.defipy.org/) for live link; for more detail see 
-[README](https://github.com/defipy-devs/uniswappy/tree/main/python/application/quant_terminal#readme) 
-
-![plot](./doc/quant_terminal/screenshot.png)
-
-### Run application locally  
-
-```
-> bokeh serve --show python/application/quant_terminal/bokeh_server.py
-```
-
 ## Special Features
  * **Abstracted Actions**: Obfuscation is removed from standard Uniswap 
 action events to help streamline analysis and lower line count; see 

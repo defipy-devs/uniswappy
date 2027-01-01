@@ -22,6 +22,22 @@ import warnings
 warnings.filterwarnings("ignore")
 
 class SolveDeltas():
+
+    """ 
+        Solves for the changes in the x/y reserves that bring a pool to a given price, using 
+        scipy.optimize.fsolve directly on the amounts. 
+
+        This is the original solver, kept for reference. Its equations only see the size of 
+        each amount, so depending on the price and the initial guess it can return the right 
+        size with the wrong sign, or stop early without an error. Use SolveDeltasRobust, which 
+        takes the same arguments and has neither problem; CorrectReserves and 
+        SimpleLPSimulation do.
+
+        Parameters
+        -----------------
+        lp : UniswapExchange
+            Uniswap Exchange class
+    """ 
     
     def __init__(self, lp):
         self.lp = lp

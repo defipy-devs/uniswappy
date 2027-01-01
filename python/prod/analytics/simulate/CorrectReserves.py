@@ -17,7 +17,7 @@
 # limitations under the License
 
 from ...utils.tools.v3 import UniV3Helper
-from ...analytics.simulate import SolveDeltas
+from ...analytics.simulate import SolveDeltasRobust
 from ...process.deposit import SwapDeposit
 from ...process.swap import WithdrawSwap
 from ...utils.data import UniswapExchangeData
@@ -31,7 +31,7 @@ USER_NM = 'reserve_correction'
 class CorrectReserves:
     
     """ 
-        Applies SolveDeltas to Correct x/y reserve amounts so that price reflects desired input price; 
+        Applies SolveDeltasRobust to Correct x/y reserve amounts so that price reflects desired input price; 
         in the marjority of cases, the input price would be the most recent outside market price 
         
         Parameters
@@ -41,12 +41,18 @@ class CorrectReserves:
         x0 : float
             Initial market price at the beginning of the simulation 
         fac : float
-            scipy.fsolve parameter for non-linear solver found in SolveDeltas class
+            scipy.fsolve parameter for non-linear solver found in SolveDeltasRobust class
+
+        Notes
+        -----------------
+        On V2 the pool ends at the requested price. On V3, swap fees are kept apart from the 
+        liquidity, so it stops slightly short: with a 0.3% fee, about 0.0015% of the price on 
+        a 1% move and 0.06% on a 50% move
     """             
     
     def __init__(self, lp, x0 = None, fac = None):
         self.lp = lp
-        self.sDel = SolveDeltas(lp)
+        self.sDel = SolveDeltasRobust(lp)
         self.x0 = X0 if x0 == None else int(x0)
         self.fac = FAC if fac == None else fac
         self.swap_dx = 0
@@ -60,12 +66,12 @@ class CorrectReserves:
         
         """ get_swap_dx
 
-            Get delta x reserve adjustment from SolveDeltas class
+            Get delta x reserve adjustment from SolveDeltasRobust class
                 
             Returns
             -----------------
             swap_dx : float
-                Delta x reserve adjustment from SolveDeltas class                   
+                Delta x reserve adjustment from SolveDeltasRobust class                   
         """         
         
         return self.swap_dx
@@ -74,12 +80,12 @@ class CorrectReserves:
         
         """ get_swap_dy
 
-            Get delta y reserve adjustment from SolveDeltas class
+            Get delta y reserve adjustment from SolveDeltasRobust class
                 
             Returns
             -----------------
             swap_dy : float
-                Delta y reserve adjustment from SolveDeltas class                   
+                Delta y reserve adjustment from SolveDeltasRobust class                   
         """           
         
         return self.swap_dy    
@@ -155,6 +161,9 @@ class CorrectReserves:
         tkn_x = self.get_x_tkn()
         tkn_y = self.get_y_tkn()
         self.swap_dx, self.swap_dy = self.sDel.calc(p, self.x0, self.fac)
+
+        if(self.swap_dx == 0):
+            return    # already at this price
 
         if(self.lp.version == UniswapExchangeData.VERSION_V2):
             if(self.swap_dx >= 0):

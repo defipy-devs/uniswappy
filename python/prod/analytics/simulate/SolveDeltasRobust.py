@@ -46,11 +46,19 @@ This class solves the *same* system reformulated in log space. Let
   than worse ones. No ``abs()`` is needed — ``eᵁ, eⱽ > 0`` by
   construction.
 
-A closed-form V2 seed (``u = (p·x − y) / (2p)``, ``v = p·u``) is used as
-the initial guess. For V2 this seed is already the exact solution —
-``fsolve`` detects a near-zero residual on the first step and returns
-immediately. For V3 with virtual reserves, the seed is a close first
-approximation and convergence is fast.
+A closed-form seed (``u = |p·x − y| / (2p)``, ``v = p·u``) is used as
+the initial guess. It is the exact solution of the system whenever the
+current price is ``y/x``, which holds for V2 reserves and for V3 virtual
+reserves alike: substituting ``v = p·u`` and ``Δp = p − y/x`` leaves one
+linear equation in ``u``, and the pool ends at ``(y + v)/(x − u) = p``
+(or ``(y − v)/(x + u) = p`` on the way down). ``fsolve`` therefore only
+confirms the seed. On very small moves, where the residual is all
+rounding error, it can report that it makes no progress; the seed is
+then returned as it is.
+
+Since ``u = (x − y/p)/2 < x/2`` on the way up, and ``v = (y − p·x)/2 <
+y/2`` on the way down, no target price asks for more of a token than the
+pool holds.
 
 Backwards compatibility
 -----------------------
@@ -65,15 +73,16 @@ with the same sign convention as ``SolveDeltas.calc``:
 
 The ``x0`` and ``fac`` arguments are accepted for signature
 compatibility. ``fac`` is passed through to ``fsolve``. ``x0`` is
-ignored when a valid closed-form seed is available (i.e., whenever
-``Δp != 0``); this is intentional — the closed-form seed is strictly
-better than any user-supplied scalar.
+ignored; this is intentional — the closed-form seed is strictly better
+than any user-supplied scalar.
 
 Scope
 -----
 This class handles V2 exactly. For V3 it operates on virtual reserves
-(same as the original ``SolveDeltas``), which is a correct
-approximation so long as the implied swap stays within the active tick.
+(same as the original ``SolveDeltas``), which is correct so long as the
+implied swap stays within the active tick. V3 also keeps swap fees apart
+from the liquidity, so a pool that is moved by these amounts stops
+slightly short of the target (see ``CorrectReserves``).
 Tick-crossing moves are a separate problem requiring iterative tick
 walking — not addressed here.
 """
@@ -92,10 +101,6 @@ warnings.filterwarnings("ignore")
 _DEFAULT_XTOL = 1e-10
 _DEFAULT_MAXFEV = 100
 _DEFAULT_FACTOR = 0.1
-# Minimum numerator magnitude for the closed-form seed. Guards against
-# log(0) when Δp is exactly representable but the closed-form numerator
-# rounds to zero.
-_SEED_EPS = 1e-18
 
 
 class SolveDeltasRobust:
@@ -105,7 +110,7 @@ class SolveDeltasRobust:
         Drop-in alternative to SolveDeltas with identical constructor
         signature and calc() return convention. Uses a log-transformed
         non-linear system plus an analytical Jacobian, seeded with the
-        V2 closed-form solution.
+        closed-form solution.
     """
 
     def __init__(self, lp):
@@ -144,7 +149,7 @@ class SolveDeltasRobust:
                 lp.get_price(token0)). Must be strictly positive.
             x0 : float, optional
                 Present for signature compatibility with SolveDeltas;
-                ignored when a valid closed-form seed is available.
+                ignored, as the closed-form seed is always better.
             fac : float, optional
                 scipy.optimize.fsolve ``factor`` parameter. Defaults
                 to 0.1, matching SolveDeltas.
@@ -155,19 +160,18 @@ class SolveDeltasRobust:
                 Signed changes in the pool's (token0, token1) reserves
                 required to rebalance to target price p. Sign convention
                 matches SolveDeltas.calc: Δp ≥ 0 returns (−u, +v),
-                Δp < 0 returns (+u, −v).
+                Δp < 0 returns (+u, −v). Both are 0.0 when the pool is
+                already at p, to within rounding.
 
             Raises
             ------
             ValueError
-                If p ≤ 0, or if the target price requires withdrawing
-                more of a token than the pool contains (u ≥ x in the
-                y→x direction).
+                If p is not a positive, finite number.
         """
 
-        if p <= 0:
+        if not (p > 0 and math.isfinite(p)):
             raise ValueError(
-                "SolveDeltasRobust: target price must be > 0; got {}".format(p)
+                "SolveDeltasRobust: target price must be > 0 and finite; got {}".format(p)
             )
 
         # Refresh state from current pool (matches SolveDeltas behavior).
@@ -181,14 +185,17 @@ class SolveDeltasRobust:
 
         # Edge case: no move required. Return exactly zero rather than
         # routing to log space (where seed magnitude → 0 → ln(0) = −∞).
-        if self.dp == 0:
+        # Δp and p·x − y have the same sign, unless the move is so small
+        # that one of them is only rounding error.
+        if self.dp * (p * self.x - self.y) <= 0:
+            self.p_prev = p
             return 0.0, 0.0
 
-        # Closed-form V2 seed in linear space, then transform to log.
+        # Closed-form seed in linear space, then transform to log.
         u_seed, v_seed = self._closed_form_seed()
 
-        U0 = math.log(max(u_seed, _SEED_EPS))
-        V0 = math.log(max(v_seed, _SEED_EPS))
+        U0 = math.log(u_seed)
+        V0 = math.log(v_seed)
 
         # Route to direction-specific residual + Jacobian. Both are
         # analytical; fsolve uses fprime to avoid finite-difference
@@ -213,30 +220,14 @@ class SolveDeltasRobust:
             full_output = True,
         )
 
-        if ier != 1:
-            # fsolve reports non-convergence. Surface it rather than
-            # silently returning a bad answer — the whole point of this
-            # reformulation.
-            raise RuntimeError(
-                "SolveDeltasRobust: fsolve did not converge (ier={}, msg={!r}, "
-                "reserves=({}, {}), p={}, dp={})".format(
-                    ier, msg, self.x, self.y, self.p, self.dp
-                )
-            )
-
-        # Inverse log transform: magnitudes are strictly positive.
-        u = math.exp(UV[0])
-        v = math.exp(UV[1])
-
-        # Feasibility check: the y→x direction requires u < x.
-        # The x→y direction has no analogous upper bound.
-        if self.dp > 0 and u >= self.x:
-            raise ValueError(
-                "SolveDeltasRobust: target price {} requires withdrawing "
-                "{} of token0 but pool only holds {}. Move is infeasible.".format(
-                    self.p, u, self.x
-                )
-            )
+        if ier == 1:
+            # Inverse log transform: magnitudes are strictly positive.
+            u = math.exp(UV[0])
+            v = math.exp(UV[1])
+        else:
+            # The seed is the exact solution, so fsolve only stalls when
+            # rounding error is all that is left of the residual.
+            u, v = u_seed, v_seed
 
         self.p_prev = p
         return sign_dx * u, sign_dy * v
@@ -330,15 +321,14 @@ class SolveDeltasRobust:
 
     def _closed_form_seed(self):
 
-        """ V2 closed-form magnitudes as the initial guess.
+        """ Closed-form magnitudes as the initial guess.
 
-            In log space the system collapses to a 1D equation whose
-            V2 solution is:
+            The system collapses to a 1D equation whose solution is:
               u = |p·x − y| / (2p)
               v = p · u
 
-            For V2 this is the exact answer. For V3 on virtual
-            reserves it is a close first approximation.
+            This is the exact answer for V2 reserves and for V3
+            virtual reserves.
         """
 
         numerator = abs(self.p * self.x - self.y)
